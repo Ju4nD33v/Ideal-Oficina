@@ -50,6 +50,20 @@ const P = {
   camadas: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   recolher: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
+  mensagem: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+  video: '<path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+  enviar: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  imprimir: '<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+  casa: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
+  patio: '<rect x="3" y="3" width="5" height="18" rx="1.5"/><rect x="10" y="3" width="5" height="12" rx="1.5"/><rect x="17" y="3" width="4" height="8" rx="1.5"/>',
+  etiqueta: '<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r=".5"/>',
+  caminhao: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
+  predio: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01"/><path d="M16 6h.01"/><path d="M12 6h.01"/><path d="M12 10h.01"/><path d="M12 14h.01"/><path d="M16 10h.01"/><path d="M16 14h.01"/><path d="M8 10h.01"/><path d="M8 14h.01"/>',
+  convite: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/>',
+  copiar: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  whatsapp: '<path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/>',
+  porta: '<path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.56v16.88a.5.5 0 0 1-.6.49l-6-1.2A.5.5 0 0 1 6 20.24V5.76a.5.5 0 0 1 .4-.49l6-1.2a.5.5 0 0 1 .6.49Z"/>',
   ferramenta: '<path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/>',
 };
 export const icone = (nome, extra = '') => `<svg class="ic ${extra}" viewBox="0 0 24 24" aria-hidden="true">${P[nome] || P.info}</svg>`;
@@ -78,19 +92,28 @@ export const fmt = {
     if (s < 86400 * 7) return `há ${Math.floor(s / 86400)} dia(s)`;
     return d.toLocaleDateString('pt-BR');
   },
-  placa: (p) => `<span class="placa">${esc(p)}</span>`,
+  placa: (p, grande = false) => `<span class="placa${grande ? ' grande' : ''}" title="Placa ${esc(p)}">${esc(p)}</span>`,
+  hora: (v) => { const d = paraData(v); return d && !isNaN(d) ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'; },
+  duracao: (v) => {
+    const d = paraData(v); if (!d) return '';
+    const min = Math.max(0, Math.floor((Date.now() - d.getTime()) / 60000));
+    if (min < 60) return `${min} min`;
+    if (min < 60 * 24) return `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
+    return `${Math.floor(min / 1440)} dia(s)`;
+  },
+  percentual: (v) => (v === null || v === undefined ? '—' : `${String(v).replace('.', ',')}%`),
   iniciais: (nome) => String(nome || '?').replace(/\[DEMO\]\s*/, '').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase(),
   hoje: () => new Date().toISOString().slice(0, 10),
   inicioMes: () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); },
 };
 
 export const STATUS_COR = {
-  aguardando_avaliacao: 'cinza', em_diagnostico: 'azul', aguardando_aprovacao: 'amarelo', em_negociacao: 'amarelo',
+  agendado: 'roxo', aguardando_avaliacao: 'cinza', em_diagnostico: 'azul', aguardando_aprovacao: 'amarelo', em_negociacao: 'amarelo',
   aguardando_pecas: 'laranja', aguardando_execucao: 'navy', em_execucao: 'azul', em_revisao: 'roxo',
   concluido: 'verde', aguardando_pagamento: 'laranja', pronto_retirada: 'verde', entregue: 'cinza', cancelado: 'vermelho',
 };
 export const STATUS_NOME = {
-  aguardando_avaliacao: 'Aguardando avaliação', em_diagnostico: 'Em diagnóstico',
+  agendado: 'Aguardando entrada', aguardando_avaliacao: 'Aguardando avaliação', em_diagnostico: 'Em diagnóstico',
   aguardando_aprovacao: 'Aguardando aprovação', em_negociacao: 'Em negociação', aguardando_pecas: 'Aguardando peças',
   aguardando_execucao: 'Aguardando execução', em_execucao: 'Em execução', em_revisao: 'Em revisão e testes',
   concluido: 'Serviço concluído', aguardando_pagamento: 'Aguardando pagamento', pronto_retirada: 'Pronto para retirada',
@@ -142,17 +165,22 @@ export function modal({ titulo, subtitulo = '', corpo = '', tamanho = '', rodape
   el.addEventListener('mousedown', (e) => { if (e.target === el) fechar(); });
   $('[data-fechar]', el).onclick = fechar;
   $('#modais').appendChild(el);
-  setTimeout(() => $('input:not([type=hidden]),select,textarea', corpoEl)?.focus(), 30);
+  // Foca o primeiro campo, mas só se a pessoa ainda não tiver clicado em outro campo do diálogo
+  // (senão o texto que ela está digitando iria parar no campo errado).
+  setTimeout(() => {
+    if (el.contains(document.activeElement) && document.activeElement !== el) return;
+    $('input:not([type=hidden]),select,textarea', corpoEl)?.focus();
+  }, 30);
   return { el, corpo: corpoEl, fechar };
 }
 
-export function confirmar({ titulo, mensagem, botao = 'Confirmar', perigo = false, campoMotivo = null }) {
+export function confirmar({ titulo, mensagem, botao = 'Confirmar', perigo = false, campoMotivo = null, motivoOpcional = false }) {
   return new Promise((resolve) => {
     let resolvido = false;
     const corpo = html(`<div>
       <div class="confirmar-ic ${perigo ? 'perigo' : ''}">${icone('alerta')}</div>
       <p style="margin:0 0 4px">${esc(mensagem)}</p>
-      ${campoMotivo ? `<div class="campo" style="margin-top:14px"><label>${esc(campoMotivo)} <span class="obr">*</span></label>
+      ${campoMotivo ? `<div class="campo" style="margin-top:14px"><label>${esc(campoMotivo)}${motivoOpcional ? '' : ' <span class="obr">*</span>'}</label>
         <textarea class="input" rows="3" data-motivo></textarea><span class="erro-campo">Informe pelo menos 3 caracteres.</span></div>` : ''}
     </div>`);
     const rod = html(`<div style="display:contents"><button class="btn btn-secundario" data-nao>Voltar</button>
@@ -162,7 +190,7 @@ export function confirmar({ titulo, mensagem, botao = 'Confirmar', perigo = fals
     $('[data-sim]', rod).onclick = () => {
       if (campoMotivo) {
         const v = $('[data-motivo]', corpo).value.trim();
-        if (v.length < 3) { $('[data-motivo]', corpo).parentElement.classList.add('invalido'); return; }
+        if (!motivoOpcional && v.length < 3) { $('[data-motivo]', corpo).parentElement.classList.add('invalido'); return; }
         resolvido = true; m.fechar(); resolve(v); return;
       }
       resolvido = true; m.fechar(); resolve(true);
@@ -433,8 +461,55 @@ export function abas(raiz, aoTrocar) {
     b.addEventListener('click', () => {
       todas.forEach((x) => x.classList.toggle('ativa', x === b));
       marcar();
-      aoTrocar(b.dataset.aba);
+      // Painéis marcados com data-painel acompanham a aba escolhida automaticamente.
+      $$('[data-painel]', raiz).forEach((p) => { p.hidden = p.dataset.painel !== b.dataset.aba; });
+      aoTrocar?.(b.dataset.aba);
     });
   });
   marcar();
+}
+
+// ----------------------------------------------------------------- componentes extras
+export const PRIORIDADE = {
+  urgente: ['Urgente', 'vermelho'], recomendado: ['Recomendado', 'amarelo'], opcional: ['Opcional', 'cinza'],
+};
+export const badgePrioridade = (p) => { const [n, c] = PRIORIDADE[p] || PRIORIDADE.recomendado; return `<span class="badge ${c}">${n}</span>`; };
+export const CONDICAO = { urgente: ['Urgente', 'vermelho'], atencao: ['Atenção', 'amarelo'], ok: ['Ok', 'verde'] };
+export const badgeCondicao = (c) => { const [n, cor] = CONDICAO[c] || CONDICAO.ok; return `<span class="badge ${cor}">${n}</span>`; };
+export const PERFIL_NOME = { admin: 'Administrador', mecanico: 'Mecânico', cliente: 'Cliente' };
+
+// Interruptor liga/desliga acessível (checkbox com role="switch").
+export const chaveLiga = ({ nome, marcado = false, rotulo = '', desativado = false }) =>
+  `<label class="chave-liga"><input type="checkbox" role="switch" name="${esc(nome)}" ${marcado ? 'checked' : ''} ${desativado ? 'disabled' : ''}
+    aria-label="${esc(rotulo)}"><span></span></label>`;
+
+export async function copiarTexto(texto) {
+  try { await navigator.clipboard.writeText(texto); toast('Copiado para a área de transferência.'); }
+  catch { toast('Não foi possível copiar automaticamente. Selecione o texto e copie.', 'erro'); }
+}
+
+// Lê um arquivo do computador/celular como base64; fotos grandes são reduzidas antes do envio.
+export function lerArquivo(arquivo, { maxLado = 1600, qualidade = 0.82 } = {}) {
+  return new Promise((resolve, reject) => {
+    const leitor = new FileReader();
+    leitor.onerror = () => reject(new Error('Não foi possível ler o arquivo.'));
+    leitor.onload = () => {
+      const dataUrl = String(leitor.result);
+      if (!arquivo.type.startsWith('image/') || arquivo.type === 'image/gif') {
+        resolve({ mime: arquivo.type, base64: dataUrl.split(',')[1], dataUrl }); return;
+      }
+      const img = new Image();
+      img.onerror = () => reject(new Error('A imagem enviada não pôde ser aberta.'));
+      img.onload = () => {
+        const escala = Math.min(1, maxLado / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * escala); c.height = Math.round(img.height * escala);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        const saida = c.toDataURL('image/jpeg', qualidade);
+        resolve({ mime: 'image/jpeg', base64: saida.split(',')[1], dataUrl: saida });
+      };
+      img.src = dataUrl;
+    };
+    leitor.readAsDataURL(arquivo);
+  });
 }

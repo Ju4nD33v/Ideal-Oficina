@@ -16,7 +16,8 @@ def _sistema_configurado(api_admin):
 def test_login_valido_leva_ao_painel_do_administrador(page: Page, erros_js):
     entrar(page, ADMIN["email"], ADMIN["senha"])
     expect(page).to_have_url(re.compile(r"#/painel$"))
-    expect(page.get_by_role("heading", name=re.compile(r"^(Bom dia|Boa tarde|Boa noite), Ana"))).to_be_visible()
+    expect(page.get_by_role("heading", name="Visão geral da oficina")).to_be_visible()
+    expect(page.get_by_text("Olá, Ana.")).to_be_visible()
     expect(page.get_by_role("link", name="Financeiro")).to_be_visible()
 
 
@@ -154,10 +155,10 @@ def test_recuperacao_de_senha_completa(page: Page, browser, base_url, dados, api
     entrar(pg_adm, ADMIN["email"], ADMIN["senha"])
     pg_adm.wait_for_url("**/#/painel")
     pg_adm.goto("/#/usuarios")
-    solicitacoes = pg_adm.locator(".card", has_text="Solicitações de redefinição de senha")
+    solicitacoes = pg_adm.locator(".card", has_text="Pedidos de redefinição de senha")
     linha = solicitacoes.get_by_role("listitem").filter(has_text=mec["email"])
     linha.get_by_role("button", name="Gerar link").click()
-    link = pg_adm.get_by_role("dialog", name="Link de redefinição de senha").get_by_role("textbox").input_value()
+    link = pg_adm.get_by_role("dialog", name="Link para criar ou redefinir a senha").get_by_role("textbox").input_value()
     adm.close()
     assert "#/redefinir-senha?token=" in link
 
@@ -176,7 +177,7 @@ def test_recuperacao_de_senha_completa(page: Page, browser, base_url, dados, api
     entrar(page, mec["email"], mec["senha"])
     expect(page.get_by_role("alert")).to_contain_text("E-mail ou senha incorretos.")
     entrar(page, mec["email"], "NovaSenha2026")
-    expect(page).to_have_url(re.compile(r"#/meu-painel$"))
+    expect(page).to_have_url(re.compile(r"#/patio$"))
 
     # O mesmo link não pode ser usado duas vezes.
     r = Api(base_url).http.post("/auth/redefinir-senha", json={"token": link.split("token=")[1], "senha": "Outra2026x"})
@@ -202,7 +203,7 @@ def test_confirmacao_de_senha_diferente_e_recusada(page: Page, erros_js):
 def test_troca_de_senha_pelo_perfil(page: Page, dados, erros_js):
     mec = dados.mecanico()
     entrar(page, mec["email"], mec["senha"])
-    page.wait_for_url("**/#/meu-painel")
+    page.wait_for_url("**/#/patio")
     page.goto("/#/perfil")
     page.get_by_label("Senha atual").fill("SenhaErrada9")
     page.get_by_label("Nova senha", exact=True).fill("Trocada2026")

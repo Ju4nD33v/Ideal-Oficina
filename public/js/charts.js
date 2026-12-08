@@ -79,7 +79,8 @@ export function barras(el, { dados, series = [{ campo: 'valor', nome: '' }], for
       svg += `<line class="${i ? 'grade-linha' : 'base'}" x1="${m.l}" x2="${largura - m.r}" y1="${y(v)}" y2="${y(v)}"/>`;
       svg += `<g class="eixo"><text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end">${esc(compacto(v, formato))}</text></g>`;
     }
-    const pularRotulo = banda < 34 ? 2 : 1;
+    const maiorRotulo = Math.max(...dados.map((d) => String(d.rotulo).length));
+    const pularRotulo = Math.max(1, Math.ceil((maiorRotulo * 7.4 + 10) / banda));
     dados.forEach((d, i) => {
       const x0 = m.l + i * banda + (banda - larguraGrupo) / 2;
       series.forEach((s, si) => {
@@ -120,7 +121,7 @@ export function barrasH(el, { dados, formato = 'numero', vazio, corFn }) {
       const v = Number(d.valor) || 0;
       const yy = i * linha;
       svg += `<text class="rotulo-barra" x="0" y="${yy + 19}">${esc(d.rotulo.length > 26 ? d.rotulo.slice(0, 25) + '…' : d.rotulo)}</text>`;
-      svg += `<rect x="${rotuloL}" y="${yy + 8}" width="${w}" height="14" rx="4" fill="var(--grafite-100)"/>`;
+      svg += `<rect x="${rotuloL}" y="${yy + 8}" width="${w}" height="14" rx="4" fill="rgba(240,236,228,.06)"/>`;
       svg += `<path class="barra" data-i="${i}" fill="${corFn ? corFn(d) : CORES[0]}" d="${barraH(rotuloL, yy + 8, (v / max) * w, 14)}"/>`;
       svg += `<text class="rotulo-valor" x="${largura}" y="${yy + 19}" text-anchor="end">${esc(formato === 'moeda' ? fmt.moeda(v) : fmt.numero(v))}</text>`;
       svg += `<rect class="alvo-hover" data-i="${i}" x="0" y="${yy}" width="${largura}" height="${linha}"/>`;

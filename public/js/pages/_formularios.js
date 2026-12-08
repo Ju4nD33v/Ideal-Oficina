@@ -91,14 +91,15 @@ export async function formMecanico(mecanico, aoSalvar) {
 }
 
 export async function formPeca(peca, aoSalvar) {
-  const categorias = await api.get('/pecas/categorias');
+  const [categorias, fornecedores] = await Promise.all([api.get('/pecas/categorias'), api.get('/fornecedores')]);
   const campos = [
     { nome: 'sku', rotulo: 'Código / SKU', obrigatorio: true, col: 4, secao: 'Identificação' },
     { nome: 'nome', rotulo: 'Nome da peça', obrigatorio: true, col: 8, secao: 'Identificação' },
     { nome: 'descricao', rotulo: 'Descrição', secao: 'Identificação' },
     { nome: 'categoria', rotulo: 'Categoria', col: 4, secao: 'Classificação', placeholder: categorias.slice(0, 3).join(', ') || 'Ex.: Freios' },
     { nome: 'fabricante', rotulo: 'Fabricante', col: 4, secao: 'Classificação' },
-    { nome: 'fornecedor', rotulo: 'Fornecedor', col: 4, secao: 'Classificação' },
+    { nome: 'fornecedor_id', rotulo: 'Fornecedor', tipo: 'select', col: 4, secao: 'Classificação', vazio: 'Sem fornecedor', numerico: true,
+      opcoes: fornecedores.map((f) => ({ valor: f.id, texto: f.nome })) },
     { nome: 'custo', rotulo: 'Custo de aquisição', tipo: 'moeda', col: 4, secao: 'Preços e estoque', vazioComo: 0 },
     { nome: 'preco_venda', rotulo: 'Preço de venda', tipo: 'moeda', obrigatorio: true, col: 4, secao: 'Preços e estoque' },
     { nome: 'garantia', rotulo: 'Garantia', col: 4, secao: 'Preços e estoque', placeholder: 'Ex.: 3 meses' },
@@ -110,6 +111,7 @@ export async function formPeca(peca, aoSalvar) {
     titulo: peca ? 'Editar peça' : 'Nova peça', subtitulo: peca ? `${peca.sku} · ${peca.nome}` : 'Cadastre um produto no estoque.',
     campos, valores: peca || {}, tamanho: 'lg',
     enviar: async (dados) => {
+      dados.fornecedor = fornecedores.find((f) => f.id === dados.fornecedor_id)?.nome || (dados.fornecedor_id ? null : peca?.fornecedor || null);
       const r = peca ? await api.put(`/pecas/${peca.id}`, dados) : await api.post('/pecas', dados);
       aoSalvar?.(r);
       return r;

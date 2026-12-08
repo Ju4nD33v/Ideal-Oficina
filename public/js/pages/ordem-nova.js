@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { $, ativarCampos, comCarregamento, esc, fmt, icone, lerFormulario, montarCampos, toast } from '../ui.js';
+import { $, $$, abas, ativarCampos, comCarregamento, esc, fmt, icone, lerFormulario, montarCampos, toast } from '../ui.js';
 import { formCliente, formVeiculo } from './_formularios.js';
 
 export default async function ordemNova({ el, query, ir }) {
@@ -13,6 +13,7 @@ export default async function ordemNova({ el, query, ir }) {
     { nome: 'veiculo_id', rotulo: 'Veículo (placa)', tipo: 'busca', busca: 'veiculos', obrigatorio: true, secao: 'Veículo e cliente', col: 8,
       textoInicial: veiculoInicial ? `${veiculoInicial.placa} — ${veiculoInicial.marca} ${veiculoInicial.modelo}` : '', placeholder: 'Digite a placa, modelo ou nome do cliente' },
     { nome: 'km_entrada', rotulo: 'Quilometragem de entrada', tipo: 'number', min: 0, obrigatorio: true, col: 4, secao: 'Veículo e cliente' },
+    { nome: 'agendado_para', rotulo: 'Data e hora da entrada', tipo: 'datetime-local', obrigatorio: true, col: 4, secao: 'Veículo e cliente', padrao: `${amanha}T08:00` },
     { nome: 'problema_relatado', rotulo: 'Problema relatado pelo cliente', tipo: 'textarea', obrigatorio: true, linhas: 4, secao: 'Atendimento',
       placeholder: 'Descreva os sintomas informados pelo cliente (ex.: barulho ao frear, luz da injeção acesa...)' },
     { nome: 'previsao_entrega', rotulo: 'Previsão de entrega', tipo: 'date', col: 4, secao: 'Atendimento', padrao: amanha },
@@ -26,9 +27,12 @@ export default async function ordemNova({ el, query, ir }) {
   el.innerHTML = `
     <div class="cabecalho"><div><div class="trilha"><a href="#/ordens">Ordens de serviço</a> ${icone('direita')} <span>Nova</span></div>
       <h1>Abrir ordem de serviço</h1><p>O número da OS é gerado automaticamente ao salvar.</p></div></div>
+    <div class="abas" style="margin-bottom:18px" aria-label="Tipo de entrada">
+      <button class="aba" data-aba="agora">${icone('carro')} Veículo na oficina agora</button>
+      <button class="aba" data-aba="agendar">${icone('calendario')} Agendar entrada</button></div>
     <div class="grade g-2-1">
       <div class="card"><div class="card-corpo"><form novalidate data-form>${montarCampos(campos, { veiculo_id: veiculoInicial?.id || '', km_entrada: veiculoInicial?.quilometragem ?? '' })}
-        <div class="alerta erro" hidden data-erro></div>
+        <div class="alerta erro" role="alert" hidden data-erro></div>
         <div class="form-acoes"><a class="btn btn-secundario" href="#/ordens">Cancelar</a><button class="btn btn-primario" type="submit">${icone('check')} Abrir OS</button></div></form></div></div>
       <div class="grade" style="align-content:start">
         <div class="card"><div class="card-cab"><h3>Veículo selecionado</h3></div><div class="card-corpo" data-resumo><p class="muted">Selecione um veículo para ver os dados do proprietário.</p></div></div>
@@ -40,6 +44,19 @@ export default async function ordemNova({ el, query, ir }) {
     </div>`;
   const form = $('[data-form]', el);
   ativarCampos(form);
+  let agendar = query.agendar === '1';
+  const aplicarModo = () => {
+    $$('.aba', el).forEach((b) => {
+      const ativa = b.dataset.aba === (agendar ? 'agendar' : 'agora');
+      b.classList.toggle('ativa', ativa);
+      b.setAttribute('aria-selected', String(ativa));
+    });
+    $('[data-campo=km_entrada]', form).hidden = agendar;
+    $('[data-campo=agendado_para]', form).hidden = !agendar;
+    $('button[type=submit]', form).innerHTML = `${icone(agendar ? 'calendario' : 'check')} ${agendar ? 'Agendar entrada' : 'Abrir OS'}`;
+  };
+  abas(el, (aba) => { agendar = aba === 'agendar'; aplicarModo(); });
+  aplicarModo();
   const resumo = (v) => {
     $('[data-resumo]', el).innerHTML = `<div class="flex" style="margin-bottom:10px">${fmt.placa(v.placa)}<strong>${esc(v.marca)} ${esc(v.modelo)}</strong></div>
       <div class="dl" style="grid-template-columns:1fr 1fr"><div><span>Proprietário</span><strong>${esc(v.cliente_nome)}</strong></div>
@@ -61,9 +78,18 @@ export default async function ordemNova({ el, query, ir }) {
     const caixa = $('[data-erro]', form);
     caixa.hidden = true;
     let dados;
-    try { dados = lerFormulario(form, campos); } catch (err) { caixa.textContent = err.message; caixa.hidden = false; return; }
+    const ativos = campos.filter((c) => c.nome !== (agendar ? 'km_entrada' : 'agendado_para'));
+    try { dados = lerFormulario(form, ativos); } catch (err) { caixa.textContent = err.message; caixa.hidden = false; return; }
     dados.veiculo_id = Number(dados.veiculo_id);
     dados.mecanico_id = dados.mecanico_id ? Number(dados.mecanico_id) : null;
+    if (agendar) {
+      if (new Date(dados.agendado_para) < new Date(Date.now() - 3600000)) {
+        caixa.textContent = 'Escolha uma data de agendamento a partir de agora.'; caixa.hidden = false; return;
+      }
+      dados.km_entrada = 0;
+    } else {
+      dados.agendado_para = null;
+    }
     await comCarregamento($('button[type=submit]', form), async () => {
       try { const r = await api.post('/ordens', dados); toast(r.message); ir(`#/ordens/${r.id}`); }
       catch (err) { caixa.textContent = err.message; caixa.hidden = false; }

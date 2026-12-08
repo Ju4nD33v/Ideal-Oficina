@@ -13,7 +13,7 @@ export default async function meuPainel({ el, usuario }) {
   el.innerHTML = `
     <div class="cabecalho"><div><h1>Olá, ${esc(usuario.nome.split(' ')[0])}</h1><p>Especialidade: <span class="badge navy sem-ponto">${esc(m.especialidade)}</span></p></div>
       <div class="cabecalho-acoes"><a class="btn btn-secundario" href="#/kanban">${icone('kanban')} Meu quadro</a>
-      <a class="btn btn-primario" href="#/disponiveis">${icone('assumir')} Serviços disponíveis ${d.disponiveis ? `<span class="badge" style="background:#fff;color:var(--laranja-escuro)">${d.disponiveis}</span>` : ''}</a></div></div>
+      <a class="btn btn-primario" href="#/disponiveis">${icone('assumir')} Serviços disponíveis ${d.disponiveis ? `<span class="badge sem-ponto" style="background:rgba(0,0,0,.15);color:#1a1408;border-color:transparent">${d.disponiveis}</span>` : ''}</a></div></div>
     ${kpisMecanico(d, `<a class="card kpi" href="#/disponiveis"><div class="kpi-ic laranja">${icone('assumir')}</div><div><div class="rotulo">Disponíveis para assumir</div><div class="valor">${d.disponiveis}</div></div></a>`)}
     <div class="card"><div class="card-corpo" style="padding-bottom:0"><div class="abas">
       <button class="aba ativa" data-aba="andamento">Meus serviços em andamento <span class="badge cinza sem-ponto">${d.em_andamento.length}</span></button>

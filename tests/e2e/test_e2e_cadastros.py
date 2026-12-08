@@ -114,7 +114,7 @@ def test_excluir_cliente_sem_historico_pede_confirmacao(como_admin: Page, dados)
     page.goto(f"/#/clientes/{c['id']}")
     page.get_by_role("button", name="Excluir cliente").click()
     d = dialogo(page, "Excluir cliente")
-    d.get_by_role("button", name="Cancelar").click()
+    d.get_by_role("button", name="Voltar").click()
     expect(page).to_have_url(re.compile(rf"#/clientes/{c['id']}$"))
     page.get_by_role("button", name="Excluir cliente").click()
     dialogo(page, "Excluir cliente").get_by_role("button", name="Excluir definitivamente").click()
@@ -207,7 +207,7 @@ def test_cadastrar_mecanico_com_acesso_e_ele_consegue_entrar(como_admin: Page, b
 
     outro = browser.new_context(base_url=base_url).new_page()
     entrar(outro, email, "Oficina2026")
-    expect(outro).to_have_url(re.compile(r"#/meu-painel$"))
+    expect(outro).to_have_url(re.compile(r"#/patio$"))
     outro.context.close()
 
 

@@ -2,22 +2,24 @@ import { api } from '../api.js';
 import { entrar } from '../app.js';
 import { $, ativarCampos, comCarregamento, esc, icone } from '../ui.js';
 
-const LADO = `
+const MARCA_HTML = (nome, logo) => `<div class="marca"><img src="${esc(logo || '/img/logo.svg')}" alt="" style="border-radius:50%;object-fit:cover">
+  <div class="marca-texto"><strong>${esc(nome.replace(/\s+oficina$/i, '')) || 'ideal'}<span> oficina</span></strong><small>gestão automotiva</small></div></div>`;
+
+const LADO = (nome, logo) => `
   <section class="auth-lado">
-    <div class="marca"><img src="/img/logo.svg" alt=""><div class="marca-texto"><strong>Ideal<span> Oficina</span></strong><small>Gestão automotiva</small></div></div>
-    <div>
-      <h1>Sua oficina <span>organizada</span> do diagnóstico à entrega.</h1>
-      <p>Clientes, veículos, ordens de serviço, estoque e financeiro em um só lugar — com o controle que a sua operação precisa.</p>
+    ${MARCA_HTML(nome, logo)}
+    <div class="entrada">
+      <span class="rotulo-secao">oficina · equipe · cliente</span>
+      <h1>Do diagnóstico à entrega, <span>tudo à vista.</span></h1>
+      <p>Pátio, orçamentos, estoque e financeiro para a gestão — e um portal simples para o cliente aprovar o serviço pelo celular.</p>
       <div class="auth-recursos">
-        <div><span class="ic-bolha">${icone('os')}</span>Ordens de serviço com orçamento, aprovação e histórico</div>
-        <div><span class="ic-bolha">${icone('kanban')}</span>Acompanhamento visual de cada veículo no pátio</div>
-        <div><span class="ic-bolha">${icone('carteira')}</span>Pagamentos parciais, relatórios e indicadores financeiros</div>
+        <div><span class="ic-bolha">${icone('escudo')}</span>Administrador: gestão completa, permissões e auditoria</div>
+        <div><span class="ic-bolha">${icone('patio')}</span>Mecânico: pátio, inspeção com fotos e orçamento</div>
+        <div><span class="ic-bolha">${icone('telefone')}</span>Cliente: acompanha, aprova item a item e paga</div>
       </div>
     </div>
-    <div class="auth-rodape">© ${new Date().getFullYear()} Ideal Oficina · Seus dados protegidos conforme a LGPD</div>
+    <div class="auth-rodape">© ${new Date().getFullYear()} ${esc(nome)} · Seus dados protegidos conforme a LGPD</div>
   </section>`;
-
-const MARCA = '<div class="marca"><img src="/img/logo.svg" alt=""><div class="marca-texto"><strong>Ideal<span style="color:var(--laranja)"> Oficina</span></strong><small>Gestão automotiva</small></div></div>';
 
 const campoSenha = (nome, rotulo, auto = 'current-password') => `
   <div class="campo" data-campo="${nome}"><label for="${nome}">${rotulo}</label>
@@ -35,14 +37,16 @@ function telas(modo, query) {
           <button class="btn btn-primario btn-bloco" type="submit">Enviar instruções</button></form>
         <p style="text-align:center;margin-top:20px"><a href="#/login">${icone('voltar')} Voltar ao login</a></p>`;
     case 'redefinir':
-      return `<h2>Criar nova senha</h2><p class="sub">Use pelo menos 8 caracteres, com letras e números.</p>
+      return `<h2>${query.convite ? 'Criar sua senha' : 'Criar nova senha'}</h2><p class="sub">${query.convite
+        ? 'Você recebeu um convite de acesso. Crie uma senha com pelo menos 8 caracteres, com letras e números.'
+        : 'Use pelo menos 8 caracteres, com letras e números.'}</p>
         <form data-form novalidate><div class="alerta" role="alert" hidden data-msg></div>
           <div class="form-grade" style="margin-bottom:18px">${campoSenha('senha', 'Nova senha', 'new-password')}${campoSenha('confirmacao', 'Confirme a nova senha', 'new-password')}</div>
           <input type="hidden" name="token" value="${esc(query.token || '')}">
-          <button class="btn btn-primario btn-bloco" type="submit">Salvar nova senha</button></form>
+          <button class="btn btn-primario btn-bloco" type="submit">${query.convite ? 'Criar senha e continuar' : 'Salvar nova senha'}</button></form>
         <p style="text-align:center;margin-top:20px"><a href="#/login">Voltar ao login</a></p>`;
     case 'configurar':
-      return `<h2>Bem-vindo ao Ideal Oficina</h2><p class="sub">Primeiro acesso: crie a conta do administrador da oficina.</p>
+      return `<h2>Bem-vindo</h2><p class="sub">Primeiro acesso: crie a conta do administrador da oficina.</p>
         <form data-form novalidate><div class="alerta" role="alert" hidden data-msg></div>
           <div class="form-grade" style="margin-bottom:18px">
             <div class="campo" data-campo="nome"><label for="nome">Seu nome completo</label><input class="input" id="nome" name="nome" required autocomplete="name"><span class="erro-campo"></span></div>
@@ -51,7 +55,7 @@ function telas(modo, query) {
           </div>
           <button class="btn btn-primario btn-bloco" type="submit">Criar conta e entrar</button></form>`;
     default:
-      return `<h2>Acesse sua conta</h2><p class="sub">Entre com o e-mail e a senha cadastrados.</p>
+      return `<h2>Acesse sua conta</h2><p class="sub">Equipe da oficina e clientes entram pelo mesmo lugar, com o e-mail e a senha cadastrados.</p>
         <form data-form novalidate><div class="alerta" role="alert" hidden data-msg></div>
           <div class="form-grade" style="margin-bottom:14px">
             <div class="campo" data-campo="email"><label for="email">E-mail</label><input class="input" id="email" name="email" type="email" autocomplete="username" required placeholder="voce@oficina.com.br"><span class="erro-campo"></span></div>
@@ -93,8 +97,9 @@ export default async function login({ el, query, modo }) {
   try { estado = await api.get('/auth/estado'); } catch (e) { estado = { precisa_configurar: false }; }
   if (estado.precisa_configurar && modo !== 'configurar') { location.hash = '#/configurar'; return; }
   if (!estado.precisa_configurar && modo === 'configurar') { location.hash = '#/login'; return; }
-  document.title = 'Ideal Oficina — Acesso';
-  el.innerHTML = `<div class="auth">${LADO}<section class="auth-form"><div class="auth-caixa">${MARCA}${telas(modo, query)}</div></section></div>`;
+  const nome = estado.oficina_nome || 'Ideal Oficina';
+  document.title = `${nome} — Acesso`;
+  el.innerHTML = `<div class="auth">${LADO(nome, estado.oficina_logo)}<section class="auth-form"><div class="auth-caixa entrada">${MARCA_HTML(nome, estado.oficina_logo)}${telas(modo, query)}</div></section></div>`;
   const form = $('[data-form]', el);
   ativarCampos(form);
   form.querySelector('input:not([type=hidden])')?.focus();

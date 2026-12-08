@@ -175,6 +175,6 @@ def como_admin(page: Page, api_admin, erros_js):
 def como_mecanico(page: Page, dados, erros_js):
     mec = dados.mecanico()
     entrar(page, mec["email"], SENHA_MECANICO)
-    page.wait_for_url("**/#/meu-painel")
+    page.wait_for_url("**/#/patio")
     page.mecanico = mec
     return page

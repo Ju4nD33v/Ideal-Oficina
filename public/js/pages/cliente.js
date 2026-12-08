@@ -1,5 +1,7 @@
 import { api } from '../api.js';
-import { $, abas, badgeAtivo, badgeDemo, badgeStatus, confirmar, erro, esc, fmt, icone, tabela, toast } from '../ui.js';
+import { estado, pode } from '../app.js';
+import { $, abas, badgeAtivo, badgeDemo, badgeStatus, confirmar, erro, esc, fmt, formModal, icone, tabela, toast } from '../ui.js';
+import { mostrarLink } from './usuarios.js';
 import { formCliente, formVeiculo } from './_formularios.js';
 
 export default async function cliente({ el, params, ir }) {
@@ -33,7 +35,16 @@ export default async function cliente({ el, params, ir }) {
         <div><span>CPF/CNPJ</span><strong>${esc(c.cpf_cnpj || '—')}</strong></div>
         <div><span>Endereço</span><strong>${esc(c.endereco || '—')}</strong></div>
         ${c.observacoes ? `<div><span>Observações</span><strong class="texto-pre">${esc(c.observacoes)}</strong></div>` : ''}
-      </div></div></div>
+      </div></div>
+      <div class="card-corpo" style="border-top:1px solid var(--borda)">
+        <div class="flex-entre" style="margin-bottom:8px"><span class="rotulo-secao">Portal do cliente</span>
+          ${d.acesso_portal ? (d.acesso_portal.ativo ? '<span class="badge verde">Com acesso</span>' : '<span class="badge cinza">Acesso suspenso</span>') : '<span class="badge cinza">Sem acesso</span>'}</div>
+        ${d.acesso_portal ? `<p class="pequeno muted" style="margin:0 0 12px">Entra com <b>${esc(d.acesso_portal.email)}</b> · último acesso ${d.acesso_portal.ultimo_login ? fmt.dataHora(d.acesso_portal.ultimo_login) : 'ainda não entrou'}</p>`
+          : '<p class="pequeno muted" style="margin:0 0 12px">Com o acesso, o cliente acompanha o serviço pelo celular, vê as fotos da inspeção e aprova o orçamento item por item.</p>'}
+        <div class="flex wrap">
+          ${c.ativo && !c.anonimizado && pode('os_editar') ? `<button class="btn btn-contorno btn-sm" data-dar-acesso>${icone('convite')} ${d.acesso_portal ? 'Reenviar convite' : 'Dar acesso ao portal'}</button>` : ''}
+          ${d.acesso_portal?.ativo && estado.usuario?.perfil === 'admin' ? `<button class="btn btn-fantasma btn-sm" data-revogar-acesso>${icone('bloqueio')} Revogar acesso</button>` : ''}
+        </div></div></div>
       <div class="card"><div class="card-corpo" style="padding-bottom:0">
         <div class="abas">
           <button class="aba ativa" data-aba="veiculos">Veículos <span class="badge cinza sem-ponto">${d.veiculos.length}</span></button>
@@ -83,6 +94,23 @@ export default async function cliente({ el, params, ir }) {
   mostrar('veiculos');
 
   $('[data-editar]', el)?.addEventListener('click', () => formCliente(c, recarregar));
+  $('[data-dar-acesso]', el)?.addEventListener('click', () => formModal({
+    titulo: d.acesso_portal ? 'Reenviar convite do portal' : 'Dar acesso ao portal do cliente',
+    subtitulo: 'O cliente recebe um link para criar a própria senha (válido por 7 dias).',
+    campos: [{ nome: 'email', rotulo: 'E-mail de acesso do cliente', tipo: 'email', obrigatorio: true }],
+    valores: { email: d.acesso_portal?.email || c.email || '' }, botao: 'Gerar convite',
+    enviar: async (dados) => {
+      const r = await api.post(`/clientes/${id}/acesso`, dados);
+      recarregar();
+      mostrarLink('Convite para o portal', r);
+      return r;
+    },
+  }));
+  $('[data-revogar-acesso]', el)?.addEventListener('click', async () => {
+    if (!await confirmar({ titulo: 'Revogar acesso ao portal', perigo: true, botao: 'Revogar',
+      mensagem: `${c.nome} não conseguirá mais entrar no portal. O histórico de serviços continua salvo.` })) return;
+    try { toast((await api.del(`/clientes/${id}/acesso`)).message); recarregar(); } catch (e) { erro(e); }
+  });
   const situacao = async (ativo) => {
     if (!ativo && !await confirmar({ titulo: 'Inativar cliente', mensagem: 'O cliente não poderá receber novas ordens de serviço. O histórico será preservado.', botao: 'Inativar' })) return;
     try { toast((await api.post(`/clientes/${id}/situacao`, {}, { ativo })).message); recarregar(); } catch (e) { erro(e); }
