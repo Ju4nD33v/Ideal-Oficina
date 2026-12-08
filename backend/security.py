@@ -170,4 +170,11 @@ def auditar(cur, usuario: Optional[Usuario], acao: str, entidade: str, entidade_
 
 
 def ip_de(request: Request) -> Optional[str]:
+    """IP do visitante. Na Vercel a conexão chega pelo proxy da plataforma, que
+    preenche ``x-real-ip``/``x-forwarded-for`` com o IP real (o cliente não consegue
+    sobrescrever esses cabeçalhos lá); fora dela usamos o IP da conexão."""
+    if config.NA_VERCEL:
+        ip = request.headers.get("x-real-ip") or (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        if ip:
+            return ip[:45]
     return request.client.host if request.client else None

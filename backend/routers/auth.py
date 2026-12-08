@@ -11,7 +11,7 @@ from backend import config, db
 from backend.models import EsqueciSenhaIn, LoginIn, RedefinirSenhaIn, SetupIn, TrocarSenhaIn
 from backend.security import (
     COOKIE_NAME, Usuario, _para_usuario, auditar, carregar_usuario, criar_token, hash_senha, limpar_falhas, registrar_falha,
-    usuario_atual, validar_forca_senha, verificar_bloqueio, verificar_senha,
+    usuario_atual, ip_de, validar_forca_senha, verificar_bloqueio, verificar_senha,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Acesso"])
@@ -19,7 +19,7 @@ log = logging.getLogger("ideal_oficina")
 
 
 def _ip(request: Request):
-    return request.client.host if request.client else None
+    return ip_de(request)
 
 
 def _definir_cookie(response: Response, token: str):

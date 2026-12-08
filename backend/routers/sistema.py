@@ -165,7 +165,7 @@ def carregar_demo(request: Request, admin: Usuario = Depends(somente_admin)):
                     "criado_por, demo) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1)",
                     (vei["cliente_id"], veiculos[vi], mecanicos[mi] if mi is not None else None, status,
                      vei["quilometragem"], entrada, (entrada + timedelta(days=3)).date(), problema,
-                     None if status == "aguardando_avaliacao" else f"Diagnóstico: {problema.lower()} confirmado.",
+                     None if status == "aguardando_avaliacao" else f"Avaliação confirmou: {problema.lower()}.",
                      "aprovado" if aprovado else ("pendente" if status == "aguardando_aprovacao" else "nao_gerado"),
                      entrada + timedelta(days=2) if status in ("entregue", "aguardando_pagamento", "pronto_retirada") else None,
                      entrada + timedelta(days=3) if status == "entregue" else None, admin.id))
