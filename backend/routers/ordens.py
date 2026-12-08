@@ -9,13 +9,14 @@ from fastapi.responses import Response
 from backend import db
 from backend.models import (
     AtribuirIn, CancelarIn, DecisaoOrcamentoIn, DescontoIn, DiagnosticoIn, OrcamentoIn, OrdemIn, OrdemUpdate,
-    OsPecaIn, PagamentoIn, ServicoIn, ServicoUpdate, StatusIn,
+    OsPecaIn, PagamentoIn, ReceberIn, ServicoIn, ServicoUpdate, StatusIn,
 )
 from backend.security import Usuario, auditar, ip_de, somente_admin, somente_mecanico, usuario_atual
-from backend.services import documentos, estoque
+from backend.services import documentos, estoque, permissoes
 from backend.services.ordens import (
-    STATUS, STATUS_FINAIS, aplicar_status, carregar_para_alteracao, exigir_acesso_escrita, exigir_acesso_leitura,
-    exigir_editavel, historico, label, numero_os, recalcular_totais, saldo, validar_transicao,
+    ETAPAS, PATIO, PRE_APROVACAO, STATUS, aplicar_status, carregar_para_alteracao, decidir_orcamento, etapa,
+    exigir_acesso_escrita, exigir_acesso_leitura, exigir_editavel, historico, itens_atuais, label, numero_os,
+    pode_editar, recalcular_totais, saldo, validar_transicao,
 )
 
 router = APIRouter(prefix="/api/ordens", tags=["Ordens de serviço"])
@@ -23,8 +24,11 @@ router = APIRouter(prefix="/api/ordens", tags=["Ordens de serviço"])
 COLUNAS_LISTA = (
     "o.id, o.numero, o.status, o.data_entrada, o.previsao_entrega, o.data_conclusao, o.km_entrada, "
     "o.problema_relatado, o.valor_total, o.valor_pago, o.orcamento_status, o.requer_aprovacao, o.mecanico_id, "
-    "o.especialidade_requerida, o.demo, c.nome AS cliente_nome, c.id AS cliente_id, v.placa, v.marca, v.modelo, "
-    "m.nome AS mecanico_nome, "
+    "o.especialidade_requerida, o.demo, o.agendado_para, c.nome AS cliente_nome, c.id AS cliente_id, v.placa, "
+    "v.marca, v.modelo, v.ano_modelo, m.nome AS mecanico_nome, "
+    "(SELECT MAX(h.criado_em) FROM os_historico h WHERE h.os_id = o.id AND h.status_novo IS NOT NULL) AS status_desde, "
+    "(SELECT COUNT(*) FROM os_mensagens mg WHERE mg.os_id = o.id AND mg.autor = 'cliente' AND mg.lida = 0) "
+    "AS mensagens_novas, "
     "(o.previsao_entrega IS NOT NULL AND o.previsao_entrega < CURDATE() "
     " AND o.status NOT IN ('concluido','aguardando_pagamento','pronto_retirada','entregue','cancelado')) AS atrasada"
 )
@@ -41,9 +45,9 @@ def listar_status(_: Usuario = Depends(usuario_atual)):
 def listar(numero: str = Query("", max_length=20), placa: str = Query("", max_length=10),
            cliente: str = Query("", max_length=80), mecanico_id: int = 0, status: str = "",
            inicio: Optional[date] = None, fim: Optional[date] = None, atrasadas: bool = False,
-           page: int = 1, page_size: int = 15, usuario: Usuario = Depends(usuario_atual)):
+           minhas: bool = False, page: int = 1, page_size: int = 15, usuario: Usuario = Depends(usuario_atual)):
     where, params = ["1=1"], []
-    if not usuario.is_admin:
+    if minhas:
         where.append("o.mecanico_id = %s")
         params.append(usuario.mecanico_id or -1)
     if numero.strip():
@@ -55,7 +59,7 @@ def listar(numero: str = Query("", max_length=20), placa: str = Query("", max_le
     if cliente.strip():
         where.append("c.nome LIKE %s")
         params.append(f"%{cliente.strip()}%")
-    if mecanico_id and usuario.is_admin:
+    if mecanico_id:
         where.append("o.mecanico_id = %s")
         params.append(mecanico_id)
     if status == "abertas":
@@ -76,18 +80,32 @@ def listar(numero: str = Query("", max_length=20), placa: str = Query("", max_le
                        "o.data_entrada DESC, o.id DESC", page, page_size)
 
 
-@router.get("/kanban")
-def kanban(mecanico_id: int = 0, usuario: Usuario = Depends(usuario_atual)):
-    where, params = ["(o.status NOT IN ('entregue','cancelado') OR o.atualizado_em >= NOW() - INTERVAL 15 DAY)"], []
-    if not usuario.is_admin:
-        where.append("o.mecanico_id = %s")
-        params.append(usuario.mecanico_id or -1)
-    elif mecanico_id:
+@router.get("/patio")
+def patio(mecanico_id: int = 0, usuario: Usuario = Depends(usuario_atual)):
+    """Carros no pátio, agrupados nas cinco etapas do atendimento."""
+    where, params = ["o.status NOT IN ('entregue','cancelado')"], []
+    if mecanico_id:
         where.append("o.mecanico_id = %s")
         params.append(mecanico_id)
-    itens = db.fetch_all(f"SELECT {COLUNAS_LISTA} {FROM_LISTA} WHERE {' AND '.join(where)} ORDER BY o.data_entrada",
-                         params)
-    return {"colunas": [{"codigo": c, "nome": n, "itens": [i for i in itens if i["status"] == c]} for c, n in STATUS]}
+    itens = db.fetch_all(f"SELECT {COLUNAS_LISTA} {FROM_LISTA} WHERE {' AND '.join(where)} "
+                         "ORDER BY COALESCE(o.agendado_para, o.data_entrada)", params)
+    for i in itens:
+        i["status_nome"] = label(i["status"])
+    return {"colunas": [{"codigo": c, "nome": n, "status": st, "status_destino": destino,
+                         "itens": [i for i in itens if i["status"] in st]} for c, n, st, destino in PATIO],
+            "pode_mover": permissoes.pode(usuario, "os_mover")}
+
+
+@router.get("/agenda")
+def agenda(inicio: date, fim: date, usuario: Usuario = Depends(usuario_atual)):
+    """Entradas agendadas e entregas previstas no período."""
+    agendados = db.fetch_all(
+        f"SELECT {COLUNAS_LISTA} {FROM_LISTA} WHERE o.agendado_para IS NOT NULL AND DATE(o.agendado_para) BETWEEN %s AND %s "
+        "AND o.status <> 'cancelado' ORDER BY o.agendado_para", (inicio, fim))
+    entregas = db.fetch_all(
+        f"SELECT {COLUNAS_LISTA} {FROM_LISTA} WHERE o.previsao_entrega BETWEEN %s AND %s "
+        "AND o.status NOT IN ('entregue','cancelado') ORDER BY o.previsao_entrega", (inicio, fim))
+    return {"agendados": agendados, "entregas": entregas}
 
 
 @router.get("/disponiveis")
@@ -102,7 +120,11 @@ def disponiveis(usuario: Usuario = Depends(somente_mecanico)):
 
 
 @router.post("", status_code=201)
-def criar(dados: OrdemIn, request: Request, admin: Usuario = Depends(somente_admin)):
+def criar(dados: OrdemIn, request: Request, admin: Usuario = Depends(usuario_atual)):
+    permissoes.exigir(admin, "os_editar")
+    agendado = dados.agendado_para is not None
+    if not agendado and dados.km_entrada <= 0:
+        raise HTTPException(422, "Quilometragem de entrada: informe a quilometragem atual do veículo.")
     with db.transaction() as cur:
         cur.execute(
             "SELECT v.id, v.cliente_id, v.placa, v.ativo, v.quilometragem, c.ativo AS cliente_ativo FROM veiculos v "
@@ -115,21 +137,25 @@ def criar(dados: OrdemIn, request: Request, admin: Usuario = Depends(somente_adm
             raise HTTPException(409, "O veículo ou o cliente está inativo.")
         if dados.mecanico_id:
             _validar_mecanico(cur, dados.mecanico_id)
+        status_inicial = "agendado" if agendado else "aguardando_avaliacao"
         cur.execute(
-            "INSERT INTO ordens_servico (cliente_id, veiculo_id, mecanico_id, km_entrada, previsao_entrega, "
-            "problema_relatado, especialidade_requerida, observacoes, requer_aprovacao, criado_por) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (veiculo["cliente_id"], veiculo["id"], dados.mecanico_id, dados.km_entrada, dados.previsao_entrega,
-             dados.problema_relatado, dados.especialidade_requerida, dados.observacoes, dados.requer_aprovacao,
-             admin.id),
+            "INSERT INTO ordens_servico (cliente_id, veiculo_id, mecanico_id, status, km_entrada, agendado_para, "
+            "previsao_entrega, problema_relatado, especialidade_requerida, observacoes, requer_aprovacao, criado_por) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (veiculo["cliente_id"], veiculo["id"], dados.mecanico_id, status_inicial, dados.km_entrada,
+             dados.agendado_para, dados.previsao_entrega, dados.problema_relatado, dados.especialidade_requerida,
+             dados.observacoes, dados.requer_aprovacao, admin.id),
         )
         os_id = cur.lastrowid
         numero = numero_os(os_id)
         cur.execute("UPDATE ordens_servico SET numero = %s WHERE id = %s", (numero, os_id))
         if dados.km_entrada > (veiculo["quilometragem"] or 0):
             cur.execute("UPDATE veiculos SET quilometragem = %s WHERE id = %s", (dados.km_entrada, veiculo["id"]))
-        historico(cur, os_id, admin, "criacao", f"OS aberta. Problema relatado: {dados.problema_relatado}",
-                  None, "aguardando_avaliacao")
+        if agendado:
+            texto = f"Atendimento agendado para {dados.agendado_para:%d/%m/%Y %H:%M}. Problema: {dados.problema_relatado}"
+        else:
+            texto = f"OS aberta. Problema relatado: {dados.problema_relatado}"
+        historico(cur, os_id, admin, "criacao", texto, None, status_inicial)
         if dados.mecanico_id:
             historico(cur, os_id, admin, "atribuicao", "Mecânico responsável atribuído na abertura.")
         auditar(cur, admin, "os_criada", "ordem", os_id, f"{numero} aberta para o veículo {veiculo['placa']}.",
@@ -160,11 +186,10 @@ def obter_detalhe(os_id: int, usuario: Usuario):
     if not ordem:
         raise HTTPException(404, "Ordem de serviço não encontrada.")
     exigir_acesso_leitura(ordem, usuario)
-    if not usuario.is_admin:
-        for campo in ("cliente_email", "cliente_documento", "cliente_endereco"):
-            ordem[campo] = None
     ordem["status_nome"] = label(ordem["status"])
     ordem["saldo"] = saldo(ordem)
+    ordem["etapa"] = etapa(ordem["status"])
+    ver_custo = permissoes.pode(usuario, "estoque_custo")
     servicos = db.fetch_all(
         "SELECT s.*, m.nome AS mecanico_nome FROM os_servicos s LEFT JOIN mecanicos m ON m.id = s.mecanico_id "
         "WHERE s.os_id = %s ORDER BY s.id", (os_id,),
@@ -173,6 +198,9 @@ def obter_detalhe(os_id: int, usuario: Usuario):
         "SELECT op.*, p.nome, p.sku FROM os_pecas op JOIN pecas p ON p.id = op.peca_id WHERE op.os_id = %s "
         "ORDER BY op.id", (os_id,),
     )
+    if not ver_custo:
+        for p in pecas:
+            p.pop("custo_unitario", None)
     hist = db.fetch_all("SELECT * FROM os_historico WHERE os_id = %s ORDER BY criado_em DESC, id DESC", (os_id,))
     orcamentos = db.fetch_all(
         "SELECT o.*, u.nome AS criado_por_nome FROM orcamentos o LEFT JOIN usuarios u ON u.id = o.criado_por "
@@ -183,14 +211,20 @@ def obter_detalhe(os_id: int, usuario: Usuario):
     pagamentos = db.fetch_all(
         "SELECT p.*, u.nome AS usuario_nome FROM pagamentos p LEFT JOIN usuarios u ON u.id = p.usuario_id "
         "WHERE p.os_id = %s ORDER BY p.data_pagamento, p.id", (os_id,),
-    ) if usuario.is_admin else []
+    ) if permissoes.pode(usuario, "caixa_dia") else []
+    inspecao = db.fetch_all("SELECT * FROM os_inspecao WHERE os_id = %s ORDER BY ordem, id", (os_id,))
+    midias = db.fetch_all("SELECT id, tipo, mime, legenda, tamanho, usuario_nome, criado_em FROM os_midias "
+                          "WHERE os_id = %s ORDER BY id", (os_id,))
+    mensagens = db.fetch_all("SELECT * FROM os_mensagens WHERE os_id = %s ORDER BY criado_em, id", (os_id,))
     anteriores = db.fetch_all(
         "SELECT id, numero, status, data_entrada, km_entrada, problema_relatado, diagnostico FROM ordens_servico "
         "WHERE veiculo_id = %s AND id <> %s ORDER BY data_entrada DESC LIMIT 10", (ordem["veiculo_id"], os_id),
     )
     return {"ordem": ordem, "servicos": servicos, "pecas": pecas, "historico": hist, "orcamentos": orcamentos,
-            "pagamentos": pagamentos, "historico_veiculo": anteriores,
-            "pode_editar": usuario.is_admin or ordem["mecanico_id"] == usuario.mecanico_id}
+            "pagamentos": pagamentos, "historico_veiculo": anteriores, "inspecao": inspecao, "midias": midias,
+            "mensagens": mensagens, "etapas": ETAPAS,
+            "pode_editar": pode_editar(ordem, usuario),
+            "permissoes": permissoes.do_usuario(usuario)}
 
 
 @router.get("/{os_id}")
@@ -199,7 +233,8 @@ def detalhe(os_id: int, usuario: Usuario = Depends(usuario_atual)):
 
 
 @router.put("/{os_id}")
-def atualizar(os_id: int, dados: OrdemUpdate, request: Request, admin: Usuario = Depends(somente_admin)):
+def atualizar(os_id: int, dados: OrdemUpdate, request: Request, admin: Usuario = Depends(usuario_atual)):
+    permissoes.exigir(admin, "os_editar")
     with db.transaction() as cur:
         ordem = carregar_para_alteracao(cur, os_id)
         exigir_editavel(ordem)
@@ -243,8 +278,30 @@ def alterar_status(os_id: int, dados: StatusIn, request: Request, usuario: Usuar
     return {"message": f"Status alterado para \"{label(dados.status)}\"."}
 
 
+@router.post("/{os_id}/receber")
+def receber(os_id: int, dados: ReceberIn, request: Request, usuario: Usuario = Depends(usuario_atual)):
+    """Registra a chegada de um veículo agendado: a OS entra no pátio."""
+    permissoes.exigir(usuario, "os_editar")
+    with db.transaction() as cur:
+        ordem = carregar_para_alteracao(cur, os_id)
+        if ordem["status"] != "agendado":
+            raise HTTPException(409, "Esta OS não está aguardando a entrada do veículo.")
+        if dados.km_entrada <= 0:
+            raise HTTPException(422, "Quilometragem de entrada: informe a quilometragem atual do veículo.")
+        cur.execute("UPDATE ordens_servico SET km_entrada = %s, data_entrada = NOW() WHERE id = %s",
+                    (dados.km_entrada, os_id))
+        cur.execute("UPDATE veiculos SET quilometragem = GREATEST(quilometragem, %s) WHERE id = %s",
+                    (dados.km_entrada, ordem["veiculo_id"]))
+        aplicar_status(cur, ordem, "aguardando_avaliacao", usuario,
+                       f"Veículo recebido com {dados.km_entrada} km." + (f" {dados.observacao}" if dados.observacao else ""))
+        auditar(cur, usuario, "os_recebida", "ordem", os_id, f"{ordem['numero']}: veículo recebido na oficina.",
+                ip_de(request))
+    return {"message": "Entrada do veículo registrada. A OS está no pátio."}
+
+
 @router.post("/{os_id}/atribuir")
-def atribuir(os_id: int, dados: AtribuirIn, request: Request, admin: Usuario = Depends(somente_admin)):
+def atribuir(os_id: int, dados: AtribuirIn, request: Request, admin: Usuario = Depends(usuario_atual)):
+    permissoes.exigir(admin, "os_editar")
     with db.transaction() as cur:
         ordem = carregar_para_alteracao(cur, os_id)
         exigir_editavel(ordem)
@@ -285,19 +342,27 @@ def adicionar_servico(os_id: int, dados: ServicoIn, request: Request, usuario: U
         ordem = carregar_para_alteracao(cur, os_id)
         exigir_editavel(ordem)
         exigir_acesso_escrita(ordem, usuario)
-        mecanico_id = dados.mecanico_id if usuario.is_admin else usuario.mecanico_id
+        mecanico_id = dados.mecanico_id if usuario.is_admin else (dados.mecanico_id or usuario.mecanico_id)
         if dados.tipo == "mao_obra" and not mecanico_id:
             mecanico_id = ordem["mecanico_id"]
         valor = dados.valor
         if mecanico_id:
             mec = _validar_mecanico(cur, mecanico_id)
-            if valor == 0 and dados.horas > 0:
+            if valor == 0 and dados.horas > 0 and not dados.catalogo_id:
                 cur.execute("SELECT valor_hora FROM mecanicos WHERE id = %s", (mec["id"],))
                 valor = (Decimal(cur.fetchone()["valor_hora"]) * dados.horas).quantize(Decimal("0.01"))
+        if dados.catalogo_id:
+            cur.execute("SELECT preco FROM servicos_catalogo WHERE id = %s AND ativo = 1", (dados.catalogo_id,))
+            item_catalogo = cur.fetchone()
+            if not item_catalogo:
+                raise HTTPException(404, "Serviço do catálogo não encontrado ou inativo.")
+            if not permissoes.pode(usuario, "precos_alterar") and valor != Decimal(item_catalogo["preco"]):
+                valor = Decimal(item_catalogo["preco"])  # preço da tabela, sem alteração
         cur.execute(
-            "INSERT INTO os_servicos (os_id, tipo, descricao, mecanico_id, horas, valor, executado, criado_por) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
-            (os_id, dados.tipo, dados.descricao, mecanico_id, dados.horas, valor, dados.executado, usuario.id),
+            "INSERT INTO os_servicos (os_id, tipo, descricao, mecanico_id, horas, valor, executado, prioridade, "
+            "catalogo_id, criado_por) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (os_id, dados.tipo, dados.descricao, mecanico_id, dados.horas, valor, dados.executado, dados.prioridade,
+             dados.catalogo_id, usuario.id),
         )
         sid = cur.lastrowid
         totais = recalcular_totais(cur, os_id)
@@ -321,7 +386,7 @@ def atualizar_servico(os_id: int, sid: int, dados: ServicoUpdate, request: Reque
         if not serv:
             raise HTTPException(404, "Serviço não encontrado nesta OS.")
         alteracoes = dados.model_dump(exclude_unset=True, exclude_none=True)
-        if not usuario.is_admin:
+        if not permissoes.pode(usuario, "orcamento_enviar"):
             alteracoes.pop("valor", None)
         if not alteracoes:
             return {"message": "Nenhuma alteração."}
@@ -337,6 +402,8 @@ def atualizar_servico(os_id: int, sid: int, dados: ServicoUpdate, request: Reque
             partes.append(f"valor R$ {serv['valor']} → R$ {alteracoes['valor']}")
         if "descricao" in alteracoes:
             partes.append("descrição alterada")
+        if "prioridade" in alteracoes:
+            partes.append(f"prioridade {alteracoes['prioridade']}")
         historico(cur, os_id, usuario, "servico", f"Serviço \"{serv['descricao']}\": {', '.join(partes)}.")
         auditar(cur, usuario, "os_servico_alterado", "ordem", os_id,
                 f"{ordem['numero']}: serviço \"{serv['descricao']}\" alterado ({', '.join(partes)}).", ip_de(request))
@@ -368,16 +435,18 @@ def adicionar_peca(os_id: int, dados: OsPecaIn, request: Request, usuario: Usuar
         ordem = carregar_para_alteracao(cur, os_id)
         exigir_editavel(ordem)
         exigir_acesso_escrita(ordem, usuario)
+        permissoes.exigir(usuario, "estoque_baixa")
         cur.execute("SELECT id, nome, sku, preco_venda, custo, ativo FROM pecas WHERE id = %s", (dados.peca_id,))
         peca = cur.fetchone()
         if not peca or not peca["ativo"]:
             raise HTTPException(404, "Peça não encontrada ou inativa.")
-        preco = dados.preco_unitario if (usuario.is_admin and dados.preco_unitario is not None) else peca["preco_venda"]
+        livre = permissoes.pode(usuario, "precos_alterar")
+        preco = dados.preco_unitario if (livre and dados.preco_unitario is not None) else peca["preco_venda"]
         total = (Decimal(preco) * dados.quantidade).quantize(Decimal("0.01"))
         cur.execute(
-            "INSERT INTO os_pecas (os_id, peca_id, quantidade, preco_unitario, custo_unitario, total, criado_por) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s)",
-            (os_id, peca["id"], dados.quantidade, preco, peca["custo"], total, usuario.id),
+            "INSERT INTO os_pecas (os_id, peca_id, quantidade, preco_unitario, custo_unitario, total, prioridade, "
+            "criado_por) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+            (os_id, peca["id"], dados.quantidade, preco, peca["custo"], total, dados.prioridade, usuario.id),
         )
         item_id = cur.lastrowid
         saldo_estoque = estoque.movimentar(
@@ -399,6 +468,7 @@ def remover_peca(os_id: int, item_id: int, request: Request, usuario: Usuario = 
         ordem = carregar_para_alteracao(cur, os_id)
         exigir_editavel(ordem)
         exigir_acesso_escrita(ordem, usuario)
+        permissoes.exigir(usuario, "estoque_baixa")
         cur.execute("SELECT op.*, p.nome FROM os_pecas op JOIN pecas p ON p.id = op.peca_id "
                     "WHERE op.id = %s AND op.os_id = %s", (item_id, os_id))
         item = cur.fetchone()
@@ -418,13 +488,19 @@ def remover_peca(os_id: int, item_id: int, request: Request, usuario: Usuario = 
 
 # ---------------------------------------------------- valores e cancelamento
 @router.post("/{os_id}/desconto")
-def desconto(os_id: int, dados: DescontoIn, request: Request, admin: Usuario = Depends(somente_admin)):
+def desconto(os_id: int, dados: DescontoIn, request: Request, admin: Usuario = Depends(usuario_atual)):
+    permissoes.exigir(admin, "orcamento_enviar")
     with db.transaction() as cur:
         ordem = carregar_para_alteracao(cur, os_id)
         exigir_editavel(ordem)
+        exigir_acesso_escrita(ordem, admin)
         subtotal = Decimal(ordem["valor_mao_obra"]) + Decimal(ordem["valor_pecas"]) + Decimal(ordem["valor_outros"])
         if dados.desconto > subtotal:
             raise HTTPException(422, f"O desconto não pode ser maior que o subtotal (R$ {subtotal}).")
+        limite = (subtotal * Decimal("0.05")).quantize(Decimal("0.01"))
+        if dados.desconto > limite and not permissoes.pode(admin, "desconto_acima_5"):
+            raise HTTPException(403, f"Seu perfil pode dar até 5% de desconto (R$ {limite}). "
+                                     "Peça ao administrador para descontos maiores.")
         cur.execute("UPDATE ordens_servico SET desconto = %s WHERE id = %s", (dados.desconto, os_id))
         totais = recalcular_totais(cur, os_id)
         texto = f"Desconto alterado de R$ {ordem['desconto']} para R$ {dados.desconto}."
@@ -436,7 +512,8 @@ def desconto(os_id: int, dados: DescontoIn, request: Request, admin: Usuario = D
 
 
 @router.post("/{os_id}/cancelar")
-def cancelar(os_id: int, dados: CancelarIn, request: Request, admin: Usuario = Depends(somente_admin)):
+def cancelar(os_id: int, dados: CancelarIn, request: Request, admin: Usuario = Depends(usuario_atual)):
+    permissoes.exigir(admin, "os_cancelar")
     with db.transaction() as cur:
         ordem = carregar_para_alteracao(cur, os_id)
         exigir_editavel(ordem)
@@ -459,26 +536,23 @@ def cancelar(os_id: int, dados: CancelarIn, request: Request, admin: Usuario = D
 
 
 # -------------------------------------------------------------- orçamentos
-PRE_APROVACAO = {"aguardando_avaliacao", "em_diagnostico", "em_negociacao", "aguardando_aprovacao"}
-
-
 @router.post("/{os_id}/orcamentos", status_code=201)
-def gerar_orcamento(os_id: int, dados: OrcamentoIn, request: Request, admin: Usuario = Depends(somente_admin)):
+def gerar_orcamento(os_id: int, dados: OrcamentoIn, request: Request, admin: Usuario = Depends(usuario_atual)):
+    permissoes.exigir(admin, "orcamento_enviar")
     with db.transaction() as cur:
         ordem = carregar_para_alteracao(cur, os_id)
         exigir_editavel(ordem)
-        cur.execute("SELECT descricao, tipo, horas, valor FROM os_servicos WHERE os_id = %s ORDER BY id", (os_id,))
-        servicos = cur.fetchall()
-        cur.execute("SELECT p.nome, p.sku, op.quantidade, op.preco_unitario, op.total FROM os_pecas op "
-                    "JOIN pecas p ON p.id = op.peca_id WHERE op.os_id = %s ORDER BY op.id", (os_id,))
-        pecas = cur.fetchall()
+        if ordem["status"] == "agendado":
+            raise HTTPException(409, "Registre a entrada do veículo antes de montar o orçamento.")
+        snapshot = itens_atuais(cur, os_id)
+        servicos, pecas = snapshot["servicos"], snapshot["pecas"]
         if not servicos and not pecas:
             raise HTTPException(422, "Adicione serviços ou peças à OS antes de gerar o orçamento.")
         cur.execute("SELECT COALESCE(MAX(versao),0) AS v FROM orcamentos WHERE os_id = %s", (os_id,))
         versao = cur.fetchone()["v"] + 1
         cur.execute("UPDATE orcamentos SET status = 'substituido' WHERE os_id = %s AND status IN ('pendente','aprovado')",
                     (os_id,))
-        itens = json.dumps({"servicos": servicos, "pecas": pecas}, default=str, ensure_ascii=False)
+        itens = json.dumps(snapshot, default=str, ensure_ascii=False)
         cur.execute(
             "INSERT INTO orcamentos (os_id, versao, valor_mao_obra, valor_pecas, valor_outros, desconto, valor_total, "
             "diagnostico, itens_json, observacoes, criado_por) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
@@ -499,8 +573,10 @@ def gerar_orcamento(os_id: int, dados: OrcamentoIn, request: Request, admin: Usu
 
 
 @router.post("/{os_id}/orcamentos/{orc_id}/decisao")
-def decidir_orcamento(os_id: int, orc_id: int, dados: DecisaoOrcamentoIn, request: Request,
-                      admin: Usuario = Depends(somente_admin)):
+def decidir(os_id: int, orc_id: int, dados: DecisaoOrcamentoIn, request: Request,
+            admin: Usuario = Depends(usuario_atual)):
+    """Registro, pela equipe, da decisão que o cliente deu por telefone ou no balcão."""
+    permissoes.exigir(admin, "orcamento_enviar")
     with db.transaction() as cur:
         ordem = carregar_para_alteracao(cur, os_id)
         exigir_editavel(ordem)
@@ -508,30 +584,17 @@ def decidir_orcamento(os_id: int, orc_id: int, dados: DecisaoOrcamentoIn, reques
         orc = cur.fetchone()
         if not orc:
             raise HTTPException(404, "Orçamento não encontrado.")
-        if orc["status"] != "pendente":
-            raise HTTPException(409, "Apenas o orçamento pendente mais recente pode receber decisão.")
-        novo = "aprovado" if dados.aprovado else "recusado"
-        cur.execute(
-            "UPDATE orcamentos SET status = %s, decidido_em = %s, decisao_obs = %s, decidido_por = %s WHERE id = %s",
-            (novo, dados.data_decisao or date.today(), dados.observacoes, admin.id, orc_id),
-        )
-        cur.execute("UPDATE ordens_servico SET orcamento_status = %s WHERE id = %s", (novo, os_id))
-        texto = f"Orçamento v{orc['versao']} {'APROVADO' if dados.aprovado else 'RECUSADO'} pelo cliente."
-        if dados.observacoes:
-            texto += f" Observações: {dados.observacoes}"
-        historico(cur, os_id, admin, "orcamento", texto)
-        ordem["orcamento_status"] = novo
-        if dados.aprovado and ordem["status"] in PRE_APROVACAO:
-            aplicar_status(cur, ordem, "aguardando_execucao", admin, "Orçamento aprovado.")
-        elif not dados.aprovado and ordem["status"] in PRE_APROVACAO and ordem["status"] != "em_negociacao":
-            aplicar_status(cur, ordem, "em_negociacao", admin, "Orçamento recusado.")
-        auditar(cur, admin, f"orcamento_{novo}", "ordem", os_id, f"{ordem['numero']}: {texto}", ip_de(request))
+        texto = decidir_orcamento(cur, ordem, orc, dados.aprovado, dados.itens, admin, dados.data_decisao,
+                                  dados.observacoes)
+        auditar(cur, admin, f"orcamento_{ordem['orcamento_status']}", "ordem", os_id, f"{ordem['numero']}: {texto}",
+                ip_de(request))
     return {"message": texto}
 
 
 # -------------------------------------------------------------- pagamentos
 @router.post("/{os_id}/pagamentos", status_code=201)
-def registrar_pagamento(os_id: int, dados: PagamentoIn, request: Request, admin: Usuario = Depends(somente_admin)):
+def registrar_pagamento(os_id: int, dados: PagamentoIn, request: Request, admin: Usuario = Depends(usuario_atual)):
+    permissoes.exigir(admin, "caixa_dia")
     with db.transaction() as cur:
         ordem = carregar_para_alteracao(cur, os_id)
         if ordem["status"] == "cancelado":
@@ -587,6 +650,10 @@ def estornar_pagamento(os_id: int, pid: int, request: Request, admin: Usuario = 
 def pdf(os_id: int, tipo: str = Query("os", pattern="^(os|orcamento)$"), orcamento_id: int = 0,
         usuario: Usuario = Depends(usuario_atual)):
     dados = obter_detalhe(os_id, usuario)
+    return resposta_pdf(dados, tipo, orcamento_id)
+
+
+def resposta_pdf(dados, tipo, orcamento_id):
     if tipo == "orcamento":
         orcs = dados["orcamentos"]
         orc = next((o for o in orcs if o["id"] == orcamento_id), orcs[0] if orcs else None)

@@ -112,16 +112,23 @@ class Usuario:
     perfil: str
     mecanico_id: Optional[int] = None
     especialidade: Optional[str] = None
+    cliente_id: Optional[int] = None
+    cargo: Optional[str] = None
 
     @property
     def is_admin(self) -> bool:
         return self.perfil == "admin"
 
+    @property
+    def is_equipe(self) -> bool:
+        return self.perfil in ("admin", "mecanico")
+
 
 def carregar_usuario(uid: int):
     return db.fetch_one(
-        "SELECT u.id, u.nome, u.email, u.perfil, u.ativo, u.sessao_versao, m.id AS mecanico_id, "
-        "m.especialidade FROM usuarios u LEFT JOIN mecanicos m ON m.usuario_id = u.id WHERE u.id = %s",
+        "SELECT u.id, u.nome, u.email, u.perfil, u.cargo, u.ativo, u.sessao_versao, m.id AS mecanico_id, "
+        "m.especialidade, c.id AS cliente_id FROM usuarios u LEFT JOIN mecanicos m ON m.usuario_id = u.id "
+        "LEFT JOIN clientes c ON c.usuario_id = u.id WHERE u.id = %s",
         (uid,),
     )
 
@@ -130,7 +137,12 @@ def _para_usuario(row) -> Usuario:
     return Usuario(
         id=row["id"], nome=row["nome"], email=row["email"], perfil=row["perfil"],
         mecanico_id=row["mecanico_id"], especialidade=row["especialidade"],
+        cliente_id=row.get("cliente_id"), cargo=row.get("cargo"),
     )
+
+
+# Rotas que o perfil Cliente pode usar; todo o resto é exclusivo da equipe da oficina.
+ROTAS_CLIENTE = ("/api/portal", "/api/auth")
 
 
 def usuario_atual(request: Request) -> Usuario:
@@ -142,6 +154,8 @@ def usuario_atual(request: Request) -> Usuario:
     if not row or not row["ativo"] or row["sessao_versao"] != payload.get("v"):
         raise HTTPException(401, "Sua sessão expirou. Faça login novamente.")
     usuario = _para_usuario(row)
+    if usuario.perfil == "cliente" and not request.url.path.startswith(ROTAS_CLIENTE):
+        raise HTTPException(403, "Você não tem permissão para acessar este recurso.")
     request.state.usuario = usuario
     return usuario
 
@@ -149,6 +163,28 @@ def usuario_atual(request: Request) -> Usuario:
 def somente_admin(usuario: Usuario = Depends(usuario_atual)) -> Usuario:
     if not usuario.is_admin:
         raise HTTPException(403, "Você não tem permissão para acessar este recurso.")
+    return usuario
+
+
+def equipe(usuario: Usuario = Depends(usuario_atual)) -> Usuario:
+    """Administrador ou mecânico (equipe da oficina)."""
+    if not usuario.is_equipe:
+        raise HTTPException(403, "Você não tem permissão para acessar este recurso.")
+    return usuario
+
+
+def com_permissao(chave: str):
+    """Dependência que exige uma permissão do perfil (administrador sempre pode)."""
+    def _verificar(usuario: Usuario = Depends(usuario_atual)) -> Usuario:
+        from backend.services import permissoes
+        permissoes.exigir(usuario, chave)
+        return usuario
+    return _verificar
+
+
+def somente_cliente(usuario: Usuario = Depends(usuario_atual)) -> Usuario:
+    if usuario.perfil != "cliente" or not usuario.cliente_id:
+        raise HTTPException(403, "Área exclusiva para clientes da oficina.")
     return usuario
 
 

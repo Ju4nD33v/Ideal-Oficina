@@ -1,11 +1,12 @@
 """Geração de documentos PDF e planilhas Excel com a identidade da Ideal Oficina."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from io import BytesIO
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
@@ -15,6 +16,8 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from backend import db
 from backend.services.ordens import label
+
+BRASILIA = timezone(timedelta(hours=-3), "America/Sao_Paulo")
 
 AZUL = colors.HexColor("#0B1F3A")
 LARANJA = colors.HexColor("#F97316")
@@ -86,7 +89,7 @@ def _cabecalho(canvas, doc, titulo, subtitulo, dados_oficina):
     canvas.drawRightString(largura - 12 * mm, altura - 19 * mm, subtitulo)
     canvas.setFillColor(CINZA)
     canvas.setFont("Helvetica", 7)
-    canvas.drawString(12 * mm, 8 * mm, f"Documento gerado em {datetime.now().strftime('%d/%m/%Y %H:%M')}")
+    canvas.drawString(12 * mm, 8 * mm, f"Documento gerado em {datetime.now(BRASILIA).strftime('%d/%m/%Y %H:%M')}")
     canvas.drawRightString(largura - 12 * mm, 8 * mm, f"Página {doc.page}")
     canvas.restoreState()
 

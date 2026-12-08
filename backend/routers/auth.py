@@ -2,7 +2,7 @@ import hashlib
 import logging
 import secrets
 import smtplib
-from datetime import datetime, timedelta
+
 from email.message import EmailMessage
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -30,8 +30,10 @@ def _definir_cookie(response: Response, token: str):
 
 
 def _usuario_publico(u: Usuario):
-    return {"id": u.id, "nome": u.nome, "email": u.email, "perfil": u.perfil,
-            "mecanico_id": u.mecanico_id, "especialidade": u.especialidade}
+    from backend.services import permissoes
+    return {"id": u.id, "nome": u.nome, "email": u.email, "perfil": u.perfil, "cargo": u.cargo,
+            "mecanico_id": u.mecanico_id, "especialidade": u.especialidade, "cliente_id": u.cliente_id,
+            "permissoes": permissoes.do_usuario(u)}
 
 
 @router.get("/estado")
@@ -111,13 +113,16 @@ def _enviar_email(destino: str, assunto: str, corpo: str) -> bool:
         return False
 
 
-def criar_link_redefinicao(cur, usuario_id: int) -> str:
+def criar_link_redefinicao(cur, usuario_id: int, horas: int = 24, convite: bool = False) -> str:
+    """Link de uso único para criar/redefinir a senha. Convites valem por mais tempo (``horas``)."""
     token = secrets.token_urlsafe(32)
     cur.execute("UPDATE redefinicoes_senha SET usado = 1 WHERE usuario_id = %s AND usado = 0", (usuario_id,))
     cur.execute(
-        "INSERT INTO redefinicoes_senha (usuario_id, token_hash, expira_em) VALUES (%s,%s,%s)",
-        (usuario_id, hashlib.sha256(token.encode()).hexdigest(), datetime.now() + timedelta(hours=24)),
+        "INSERT INTO redefinicoes_senha (usuario_id, token_hash, expira_em) VALUES (%s,%s, NOW() + INTERVAL %s HOUR)",
+        (usuario_id, hashlib.sha256(token.encode()).hexdigest(), int(horas)),
     )
+    if convite:
+        return f"{config.SITE_URL.rstrip('/')}/#/redefinir-senha?token={token}&convite=1"
     return f"{config.SITE_URL.rstrip('/')}/#/redefinir-senha?token={token}"
 
 

@@ -7,7 +7,7 @@ from fastapi.responses import Response
 
 from backend import db
 from backend.routers.financeiro import periodo_padrao
-from backend.security import Usuario, somente_admin
+from backend.security import Usuario, com_permissao
 from backend.services import documentos
 from backend.services.ordens import label
 
@@ -176,7 +176,7 @@ RELATORIOS = {
 
 @router.get("/{tipo}")
 def relatorio(tipo: str, inicio: Optional[date] = None, fim: Optional[date] = None,
-              formato: str = Query("json", pattern="^(json|pdf|xlsx)$"), _: Usuario = Depends(somente_admin)):
+              formato: str = Query("json", pattern="^(json|pdf|xlsx)$"), _: Usuario = Depends(com_permissao("relatorios"))):
     if tipo not in RELATORIOS:
         raise HTTPException(404, "Relatório não encontrado.")
     inicio, fim = periodo_padrao(inicio, fim)

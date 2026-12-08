@@ -44,12 +44,18 @@ def test_protecao_csrf(admin):
 def test_permissoes_do_mecanico(admin, cenario):
     mec = Cliente()
     mec.login(cenario["mecanico_email"], "Mecanico1")
-    for rota in ("/api/clientes", "/api/dashboard", "/api/financeiro/resumo", "/api/usuarios",
-                 "/api/relatorios/faturamento", "/api/sistema/auditoria"):
+    # Matriz de acesso: o mecânico (gestão) não vê painel geral, finanças da oficina, usuários e auditoria...
+    for rota in ("/api/dashboard", "/api/financeiro/resumo", "/api/usuarios",
+                 "/api/relatorios/faturamento", "/api/sistema/auditoria", "/api/usuarios/permissoes"):
         assert mec.get(rota).status_code == 403, rota
+    # ...mas consulta clientes, veículos, estoque e o catálogo, e abre OS (permissão padrão).
+    for rota in ("/api/clientes", "/api/veiculos", "/api/pecas", "/api/catalogo", "/api/ordens/patio"):
+        assert mec.get(rota).status_code == 200, rota
     assert mec.post("/api/ordens", json={"veiculo_id": cenario["veiculo_id"], "km_entrada": 1,
-                                         "problema_relatado": "abc"}).status_code == 403
+                                         "problema_relatado": "abc"}).status_code == 201
     assert mec.get("/api/dashboard/mecanico").status_code == 200
+    # Custo de compra das peças fica oculto sem a permissão específica.
+    assert all("custo" not in p for p in mec.get("/api/pecas").json()["items"])
 
 
 def test_redefinicao_de_senha(admin):

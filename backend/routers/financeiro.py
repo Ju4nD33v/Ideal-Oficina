@@ -7,7 +7,7 @@ from mysql.connector import IntegrityError
 
 from backend import db
 from backend.models import DespesaIn, FormaPagamentoIn
-from backend.security import Usuario, auditar, ip_de, somente_admin, usuario_atual
+from backend.security import Usuario, auditar, com_permissao, equipe, ip_de, somente_admin
 
 router = APIRouter(prefix="/api/financeiro", tags=["Financeiro"])
 
@@ -63,7 +63,7 @@ def resumo_periodo(inicio: date, fim: date):
 
 
 @router.get("/resumo")
-def resumo(inicio: Optional[date] = None, fim: Optional[date] = None, _: Usuario = Depends(somente_admin)):
+def resumo(inicio: Optional[date] = None, fim: Optional[date] = None, _: Usuario = Depends(com_permissao("relatorios"))):
     inicio, fim = periodo_padrao(inicio, fim)
     dados = resumo_periodo(inicio, fim)
     dados["por_forma"] = db.fetch_all(
@@ -79,7 +79,7 @@ def resumo(inicio: Optional[date] = None, fim: Optional[date] = None, _: Usuario
 
 @router.get("/pagamentos")
 def pagamentos(inicio: Optional[date] = None, fim: Optional[date] = None, forma: str = "", page: int = 1,
-               page_size: int = 15, _: Usuario = Depends(somente_admin)):
+               page_size: int = 15, _: Usuario = Depends(com_permissao("relatorios"))):
     inicio, fim = periodo_padrao(inicio, fim)
     where, params = ["p.data_pagamento BETWEEN %s AND %s"], [inicio, fim]
     if forma:
@@ -94,7 +94,7 @@ def pagamentos(inicio: Optional[date] = None, fim: Optional[date] = None, forma:
 
 
 @router.get("/a-receber")
-def a_receber(page: int = 1, page_size: int = 15, _: Usuario = Depends(somente_admin)):
+def a_receber(page: int = 1, page_size: int = 15, _: Usuario = Depends(com_permissao("relatorios"))):
     return db.paginate(
         "o.id, o.numero, o.status, o.valor_total, o.valor_pago, (o.valor_total - o.valor_pago) AS saldo, "
         "o.data_entrada, o.data_conclusao, c.nome AS cliente_nome, c.telefone AS cliente_telefone, v.placa "
@@ -106,7 +106,7 @@ def a_receber(page: int = 1, page_size: int = 15, _: Usuario = Depends(somente_a
 
 # --------------------------------------------------------- formas de pagamento
 @router.get("/formas")
-def formas(todas: bool = False, _: Usuario = Depends(usuario_atual)):
+def formas(todas: bool = False, _: Usuario = Depends(equipe)):
     sql = "SELECT * FROM formas_pagamento" + ("" if todas else " WHERE ativo = 1") + " ORDER BY nome"
     return db.fetch_all(sql)
 
@@ -169,3 +169,60 @@ def excluir_despesa(did: int, request: Request, admin: Usuario = Depends(somente
         auditar(cur, admin, "despesa_excluida", "despesa", did,
                 f"Despesa \"{d['descricao']}\" de R$ {d['valor']} ({d['data']}) excluída.", ip_de(request))
     return {"message": "Despesa excluída."}
+
+
+# ------------------------------------------------------------------ caixa do dia e comissão
+@router.get("/caixa")
+def caixa_do_dia(data: Optional[date] = None, _: Usuario = Depends(com_permissao("caixa_dia"))):
+    """Recebimentos de um dia (padrão: hoje), por forma de pagamento."""
+    dia = data or date.today()
+    pagamentos = db.fetch_all(
+        "SELECT p.id, p.valor, p.forma, p.estornado, p.observacao, p.criado_em, o.id AS os_id, o.numero, v.placa, "
+        "c.nome AS cliente_nome, u.nome AS usuario_nome FROM pagamentos p JOIN ordens_servico o ON o.id = p.os_id "
+        "JOIN veiculos v ON v.id = o.veiculo_id JOIN clientes c ON c.id = o.cliente_id "
+        "LEFT JOIN usuarios u ON u.id = p.usuario_id WHERE p.data_pagamento = %s ORDER BY p.criado_em DESC", (dia,))
+    validos = [p for p in pagamentos if not p["estornado"]]
+    por_forma = {}
+    for p in validos:
+        por_forma[p["forma"]] = por_forma.get(p["forma"], Decimal("0")) + Decimal(p["valor"])
+    retirada = db.fetch_all(
+        "SELECT o.id, o.numero, v.placa, v.modelo, c.nome AS cliente_nome, (o.valor_total - o.valor_pago) AS saldo "
+        "FROM ordens_servico o JOIN veiculos v ON v.id = o.veiculo_id JOIN clientes c ON c.id = o.cliente_id "
+        "WHERE o.status IN ('concluido','aguardando_pagamento','pronto_retirada') ORDER BY o.data_conclusao")
+    return {"data": dia, "pagamentos": pagamentos, "total": sum(Decimal(p["valor"]) for p in validos),
+            "quantidade": len(validos), "por_forma": [{"forma": k, "total": v} for k, v in sorted(por_forma.items())],
+            "a_receber_no_balcao": retirada}
+
+
+def comissao_mecanico(mecanico_id: int, inicio: date, fim: date):
+    mec = db.fetch_one("SELECT id, nome, comissao_percentual FROM mecanicos WHERE id = %s", (mecanico_id,))
+    if not mec:
+        raise HTTPException(404, "Mecânico não encontrado.")
+    servicos = db.fetch_all(
+        "SELECT s.id, s.descricao, s.horas, s.valor, o.id AS os_id, o.numero, o.data_conclusao, v.placa "
+        "FROM os_servicos s JOIN ordens_servico o ON o.id = s.os_id JOIN veiculos v ON v.id = o.veiculo_id "
+        "WHERE s.tipo = 'mao_obra' AND COALESCE(s.mecanico_id, o.mecanico_id) = %s "
+        f"AND o.status IN {POS_SERVICO} AND DATE(o.data_conclusao) BETWEEN %s AND %s ORDER BY o.data_conclusao DESC",
+        (mecanico_id, inicio, fim))
+    base = sum(Decimal(s["valor"]) for s in servicos)
+    pct = Decimal(mec["comissao_percentual"])
+    return {"mecanico": mec["nome"], "inicio": inicio, "fim": fim, "percentual": pct, "base": base,
+            "horas": sum(Decimal(s["horas"]) for s in servicos),
+            "comissao": (base * pct / 100).quantize(Decimal("0.01")), "servicos": servicos}
+
+
+@router.get("/comissao")
+def minha_comissao(inicio: Optional[date] = None, fim: Optional[date] = None, mecanico_id: int = 0,
+                   usuario: Usuario = Depends(equipe)):
+    """Comissão sobre a mão de obra das OS concluídas. Mecânicos veem só a própria."""
+    inicio, fim = periodo_padrao(inicio, fim)
+    if usuario.is_admin:
+        if not mecanico_id:
+            return [comissao_mecanico(m["id"], inicio, fim) | {"mecanico_id": m["id"]}
+                    for m in db.fetch_all("SELECT id FROM mecanicos WHERE ativo = 1 ORDER BY nome")]
+        return comissao_mecanico(mecanico_id, inicio, fim)
+    from backend.services import permissoes
+    permissoes.exigir(usuario, "comissao_propria")
+    if not usuario.mecanico_id:
+        raise HTTPException(403, "Seu usuário não tem cadastro de mecânico vinculado.")
+    return comissao_mecanico(usuario.mecanico_id, inicio, fim)

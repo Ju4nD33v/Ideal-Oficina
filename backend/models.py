@@ -2,7 +2,8 @@
 import re
 from datetime import date
 from decimal import Decimal
-from typing import Optional
+from datetime import datetime
+from typing import List, Optional
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -65,8 +66,25 @@ class UsuarioIn(Base):
     nome: str = Field(min_length=3, max_length=120)
     email: EmailStr
     perfil: str = Field(pattern="^(admin|mecanico)$")
+    cargo: Optional[str] = Field(default=None, max_length=80)
     senha: Optional[str] = Field(default=None, max_length=128)
     ativo: bool = True
+
+
+class ConviteIn(Base):
+    nome: str = Field(min_length=3, max_length=120)
+    email: EmailStr
+    perfil: str = Field(pattern="^(admin|mecanico)$")
+    cargo: Optional[str] = Field(default=None, max_length=80)
+    especialidade: Optional[str] = Field(default=None, max_length=60)
+
+
+class AcessoClienteIn(Base):
+    email: EmailStr
+
+
+class PermissoesIn(Base):
+    permissoes: dict
 
 
 # -------------------------------------------------------------- clientes
@@ -132,6 +150,8 @@ class MecanicoIn(Base):
     especialidade: str = Field(min_length=2, max_length=60)
     data_contratacao: Optional[date] = None
     valor_hora: Decimal = Field(default=Decimal("0"), ge=0, le=100000)
+    comissao_percentual: Decimal = Field(default=Decimal("0"), ge=0, le=100)
+    cargo: Optional[str] = Field(default=None, max_length=80)
     ativo: bool = True
     criar_acesso: bool = False
     senha: Optional[str] = Field(default=None, max_length=128)
@@ -147,6 +167,7 @@ class PecaIn(Base):
     categoria: Optional[str] = Field(default=None, max_length=60)
     fabricante: Optional[str] = Field(default=None, max_length=80)
     fornecedor: Optional[str] = Field(default=None, max_length=120)
+    fornecedor_id: Optional[int] = None
     estoque_minimo: int = Field(default=0, ge=0, le=1_000_000)
     custo: Decimal = Field(default=Decimal("0"), ge=0, le=10_000_000)
     preco_venda: Decimal = Field(ge=0, le=10_000_000)
@@ -168,7 +189,8 @@ class MovimentoIn(Base):
 # ------------------------------------------------------------------- OS
 class OrdemIn(Base):
     veiculo_id: int = Field(gt=0)
-    km_entrada: int = Field(ge=0, le=5_000_000)
+    km_entrada: int = Field(default=0, ge=0, le=5_000_000)
+    agendado_para: Optional[datetime] = None
     previsao_entrega: Optional[date] = None
     problema_relatado: str = Field(min_length=3, max_length=5000)
     mecanico_id: Optional[int] = None
@@ -208,10 +230,13 @@ class ServicoIn(Base):
     valor: Decimal = Field(ge=0, le=10_000_000)
     mecanico_id: Optional[int] = None
     executado: bool = False
+    prioridade: str = Field(default="recomendado", pattern="^(urgente|recomendado|opcional)$")
+    catalogo_id: Optional[int] = None
 
 
 class ServicoUpdate(Base):
     executado: Optional[bool] = None
+    prioridade: Optional[str] = Field(default=None, pattern="^(urgente|recomendado|opcional)$")
     horas: Optional[Decimal] = Field(default=None, ge=0, le=1000)
     valor: Optional[Decimal] = Field(default=None, ge=0, le=10_000_000)
     descricao: Optional[str] = Field(default=None, min_length=2, max_length=255)
@@ -221,6 +246,63 @@ class OsPecaIn(Base):
     peca_id: int = Field(gt=0)
     quantidade: int = Field(gt=0, le=10_000)
     preco_unitario: Optional[Decimal] = Field(default=None, ge=0)
+    prioridade: str = Field(default="recomendado", pattern="^(urgente|recomendado|opcional)$")
+
+
+class ReceberIn(Base):
+    km_entrada: int = Field(ge=0, le=5_000_000)
+    observacao: Optional[str] = Field(default=None, max_length=255)
+
+
+class InspecaoItemIn(Base):
+    item: str = Field(min_length=2, max_length=120)
+    condicao: str = Field(pattern="^(ok|atencao|urgente)$")
+    observacao: Optional[str] = Field(default=None, max_length=255)
+
+
+class InspecaoIn(Base):
+    itens: List[InspecaoItemIn] = Field(max_length=60)
+
+
+class MidiaIn(Base):
+    tipo: str = Field(pattern="^(foto|video)$")
+    mime: str = Field(pattern=r"^(image/(jpeg|png|webp)|video/(mp4|webm|quicktime))$")
+    legenda: Optional[str] = Field(default=None, max_length=160)
+    conteudo: str = Field(min_length=10, description="Arquivo em base64")
+
+
+class MensagemIn(Base):
+    texto: str = Field(min_length=1, max_length=2000)
+
+
+class CatalogoIn(Base):
+    nome: str = Field(min_length=2, max_length=120)
+    categoria: Optional[str] = Field(default=None, max_length=60)
+    descricao: Optional[str] = Field(default=None, max_length=255)
+    preco: Decimal = Field(ge=0, le=10_000_000)
+    horas_padrao: Decimal = Field(default=Decimal("0"), ge=0, le=1000)
+    ativo: bool = True
+
+
+class FornecedorIn(Base):
+    nome: str = Field(min_length=2, max_length=120)
+    cnpj: Optional[str] = Field(default=None, max_length=20)
+    contato: Optional[str] = Field(default=None, max_length=120)
+    telefone: Optional[str] = Field(default=None, max_length=30)
+    email: Optional[EmailStr] = None
+    observacoes: Optional[str] = Field(default=None, max_length=255)
+    ativo: bool = True
+
+
+class PedidoReposicaoIn(Base):
+    peca_id: int = Field(gt=0)
+    quantidade: int = Field(gt=0, le=100_000)
+    fornecedor_id: Optional[int] = None
+    observacao: Optional[str] = Field(default=None, max_length=255)
+
+
+class ReceberPedidoIn(Base):
+    custo_unitario: Optional[Decimal] = Field(default=None, ge=0)
 
 
 class DescontoIn(Base):
@@ -236,10 +318,17 @@ class OrcamentoIn(Base):
     observacoes: Optional[str] = Field(default=None, max_length=2000)
 
 
+class ItemDecisao(Base):
+    tipo: str = Field(pattern="^(servico|peca)$")
+    id: int
+
+
 class DecisaoOrcamentoIn(Base):
     aprovado: bool
     data_decisao: Optional[date] = None
     observacoes: Optional[str] = Field(default=None, max_length=2000)
+    # Itens aprovados (aprovação parcial). Vazio/ausente = todos os itens do orçamento.
+    itens: Optional[List[ItemDecisao]] = None
 
 
 # ------------------------------------------------------------ financeiro
@@ -269,3 +358,16 @@ class ConfiguracoesIn(Base):
     oficina_email: Optional[str] = Field(default="", max_length=160)
     oficina_endereco: Optional[str] = Field(default="", max_length=255)
     orcamento_validade_dias: int = Field(default=7, ge=1, le=90)
+    oficina_unidade: Optional[str] = Field(default="", max_length=80)
+    oficina_logo: Optional[str] = Field(default="", max_length=400_000)
+    horario_funcionamento: Optional[str] = Field(default="", max_length=2000)
+    mensagem_boas_vindas: Optional[str] = Field(default="", max_length=1000)
+    meta_aprovacao: int = Field(default=75, ge=1, le=100)
+    comissao_padrao: Decimal = Field(default=Decimal("0"), ge=0, le=100)
+
+    @field_validator("oficina_logo")
+    @classmethod
+    def logo_valido(cls, v):
+        if v and not re.match(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$", v):
+            raise ValueError("Envie o logotipo em PNG, JPG ou WEBP.")
+        return v or ""

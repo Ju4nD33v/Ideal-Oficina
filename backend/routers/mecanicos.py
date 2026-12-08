@@ -3,12 +3,12 @@ from mysql.connector import IntegrityError
 
 from backend import db
 from backend.models import ESPECIALIDADES, MecanicoIn
-from backend.security import Usuario, auditar, hash_senha, ip_de, somente_admin, usuario_atual, validar_forca_senha
+from backend.security import Usuario, auditar, hash_senha, ip_de, equipe, somente_admin, usuario_atual, validar_forca_senha
 from backend.services.ordens import STATUS_ABERTOS, STATUS_POS_SERVICO
 
 router = APIRouter(prefix="/api/mecanicos", tags=["Mecânicos"])
 
-_ABERTOS = ",".join(f"'{s}'" for s in STATUS_ABERTOS if s not in STATUS_POS_SERVICO)
+_ABERTOS = ",".join(f"'{s}'" for s in STATUS_ABERTOS if s not in STATUS_POS_SERVICO and s != 'agendado')
 _CONCLUIDOS = ",".join(f"'{s}'" for s in STATUS_POS_SERVICO)
 
 
@@ -39,13 +39,13 @@ def listar(q: str = Query("", max_length=80), situacao: str = Query("ativos", pa
 
 
 @router.get("/opcoes")
-def opcoes(_: Usuario = Depends(somente_admin)):
+def opcoes(_: Usuario = Depends(equipe)):
     return db.fetch_all("SELECT id, nome, especialidade FROM mecanicos WHERE ativo = 1 ORDER BY nome")
 
 
 def dados_mecanico(mid: int):
     mec = db.fetch_one(
-        "SELECT m.*, u.email AS usuario_email, u.ativo AS acesso_ativo, u.ultimo_login FROM mecanicos m "
+        "SELECT m.*, u.email AS usuario_email, u.ativo AS acesso_ativo, u.ultimo_login, u.cargo FROM mecanicos m "
         "LEFT JOIN usuarios u ON u.id = m.usuario_id WHERE m.id = %s", (mid,),
     )
     if not mec:
@@ -117,11 +117,13 @@ def criar(dados: MecanicoIn, request: Request, admin: Usuario = Depends(somente_
             usuario_id = _salvar_acesso(cur, dados, None)
             cur.execute(
                 "INSERT INTO mecanicos (usuario_id, nome, email, telefone, especialidade, data_contratacao, valor_hora, "
-                "ativo) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                "comissao_percentual, ativo) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (usuario_id, dados.nome, dados.email.lower(), dados.telefone, dados.especialidade,
-                 dados.data_contratacao, dados.valor_hora, dados.ativo),
+                 dados.data_contratacao, dados.valor_hora, dados.comissao_percentual, dados.ativo),
             )
             mid = cur.lastrowid
+            if usuario_id:
+                cur.execute("UPDATE usuarios SET cargo = %s WHERE id = %s", ((dados.cargo or "").strip() or None, usuario_id))
             auditar(cur, admin, "mecanico_criado", "mecanico", mid,
                     f"Mecânico {dados.nome} ({dados.especialidade}) cadastrado"
                     + (" com acesso ao sistema." if usuario_id else "."), ip_de(request))
@@ -141,10 +143,12 @@ def atualizar(mid: int, dados: MecanicoIn, request: Request, admin: Usuario = De
             usuario_id = _salvar_acesso(cur, dados, mec["usuario_id"])
             cur.execute(
                 "UPDATE mecanicos SET usuario_id=%s, nome=%s, email=%s, telefone=%s, especialidade=%s, "
-                "data_contratacao=%s, valor_hora=%s, ativo=%s WHERE id=%s",
+                "data_contratacao=%s, valor_hora=%s, comissao_percentual=%s, ativo=%s WHERE id=%s",
                 (usuario_id, dados.nome, dados.email.lower(), dados.telefone, dados.especialidade,
-                 dados.data_contratacao, dados.valor_hora, dados.ativo, mid),
+                 dados.data_contratacao, dados.valor_hora, dados.comissao_percentual, dados.ativo, mid),
             )
+            if usuario_id:
+                cur.execute("UPDATE usuarios SET cargo = %s WHERE id = %s", ((dados.cargo or "").strip() or None, usuario_id))
             auditar(cur, admin, "mecanico_alterado", "mecanico", mid,
                     f"Cadastro do mecânico {dados.nome} atualizado ({'ativo' if dados.ativo else 'inativo'}).",
                     ip_de(request))

@@ -16,14 +16,16 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend import config, schema
 from backend.routers import (
-    auth, clientes, dashboard, financeiro, mecanicos, ordens, pecas, relatorios, sistema, usuarios, veiculos,
+    atendimento, auth, catalogo, clientes, dashboard, financeiro, fornecedores, mecanicos, ordens, pecas, portal,
+    relatorios, sistema, usuarios, veiculos,
 )
 
 log = logging.getLogger("ideal_oficina")
 
 app = FastAPI(title="Ideal Oficina", docs_url=None, redoc_url=None, openapi_url=None)
 
-for r in (auth, usuarios, clientes, veiculos, mecanicos, pecas, ordens, financeiro, dashboard, relatorios, sistema):
+for r in (auth, usuarios, clientes, veiculos, mecanicos, pecas, ordens, atendimento, catalogo, fornecedores,
+          financeiro, dashboard, relatorios, sistema, portal):
     app.include_router(r.router)
 
 _inicializado = False

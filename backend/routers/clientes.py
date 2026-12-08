@@ -1,15 +1,20 @@
+import re
+import secrets
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from backend import db
-from backend.models import ClienteIn
-from backend.security import Usuario, auditar, ip_de, somente_admin
+from backend.models import AcessoClienteIn, ClienteIn
+from backend.services import permissoes
+from backend.security import Usuario, auditar, com_permissao, equipe, ip_de, somente_admin
 
 router = APIRouter(prefix="/api/clientes", tags=["Clientes"])
 
 
 @router.get("")
 def listar(q: str = Query("", max_length=80), situacao: str = Query("ativos", pattern="^(ativos|inativos|todos)$"),
-           page: int = 1, page_size: int = 15, _: Usuario = Depends(somente_admin)):
+           page: int = 1, page_size: int = 15, _: Usuario = Depends(equipe)):
     where, params = ["1=1"], []
     if situacao == "ativos":
         where.append("c.ativo = 1")
@@ -28,7 +33,7 @@ def listar(q: str = Query("", max_length=80), situacao: str = Query("ativos", pa
 
 
 @router.get("/opcoes")
-def opcoes(q: str = Query("", max_length=80), _: Usuario = Depends(somente_admin)):
+def opcoes(q: str = Query("", max_length=80), _: Usuario = Depends(equipe)):
     termo = f"%{q.strip()}%"
     return db.fetch_all(
         "SELECT id, nome, telefone FROM clientes WHERE ativo = 1 AND (nome LIKE %s OR telefone LIKE %s) "
@@ -37,7 +42,7 @@ def opcoes(q: str = Query("", max_length=80), _: Usuario = Depends(somente_admin
 
 
 @router.get("/{cid}")
-def detalhe(cid: int, _: Usuario = Depends(somente_admin)):
+def detalhe(cid: int, usuario: Usuario = Depends(equipe)):
     cliente = db.fetch_one("SELECT * FROM clientes WHERE id = %s", (cid,))
     if not cliente:
         raise HTTPException(404, "Cliente não encontrado.")
@@ -63,11 +68,72 @@ def detalhe(cid: int, _: Usuario = Depends(somente_admin)):
         "total_pendente": sum(o["valor_total"] - o["valor_pago"] for o in validas),
         "qtd_ordens": len(ordens),
     }
-    return {"cliente": cliente, "veiculos": veiculos, "ordens": ordens, "pagamentos": pagamentos, "resumo": resumo}
+    acesso = db.fetch_one("SELECT id, email, ativo, ultimo_login FROM usuarios WHERE id = %s",
+                          (cliente["usuario_id"],)) if cliente.get("usuario_id") else None
+    if not permissoes.pode(usuario, "caixa_dia"):
+        pagamentos = []
+    return {"cliente": cliente, "veiculos": veiculos, "ordens": ordens, "pagamentos": pagamentos, "resumo": resumo,
+            "acesso_portal": acesso}
+
+
+@router.post("/{cid}/acesso")
+def dar_acesso(cid: int, dados: AcessoClienteIn, request: Request,
+               usuario: Usuario = Depends(com_permissao("os_editar"))):
+    """Cria (ou reativa) o acesso do cliente ao portal e devolve o convite para criar a senha."""
+    from backend.routers.auth import criar_link_redefinicao
+    from backend.security import hash_senha
+    email = dados.email.lower()
+    with db.transaction() as cur:
+        cur.execute("SELECT * FROM clientes WHERE id = %s FOR UPDATE", (cid,))
+        cliente = cur.fetchone()
+        if not cliente:
+            raise HTTPException(404, "Cliente não encontrado.")
+        if not cliente["ativo"] or cliente["anonimizado"]:
+            raise HTTPException(409, "Cliente inativo não pode receber acesso ao portal.")
+        cur.execute("SELECT id, perfil FROM usuarios WHERE email = %s", (email,))
+        existente = cur.fetchone()
+        if cliente["usuario_id"]:
+            uid = cliente["usuario_id"]
+            if existente and existente["id"] != uid:
+                raise HTTPException(409, "Já existe um usuário com este e-mail.")
+            cur.execute("UPDATE usuarios SET email = %s, ativo = 1, nome = %s WHERE id = %s", (email, cliente["nome"], uid))
+            texto = "Acesso ao portal reenviado."
+        else:
+            if existente:
+                raise HTTPException(409, "Já existe um usuário com este e-mail.")
+            cur.execute("INSERT INTO usuarios (nome, email, senha_hash, perfil) VALUES (%s,%s,%s,'cliente')",
+                        (cliente["nome"], email, hash_senha(secrets.token_urlsafe(24))))
+            uid = cur.lastrowid
+            cur.execute("UPDATE clientes SET usuario_id = %s, email = COALESCE(email, %s) WHERE id = %s", (uid, email, cid))
+            texto = "Acesso ao portal criado."
+        link = criar_link_redefinicao(cur, uid, horas=24 * 7, convite=True)
+        auditar(cur, usuario, "cliente_acesso", "cliente", cid, f"{texto} Cliente: {cliente['nome']} ({email}).",
+                ip_de(request))
+    digitos = re.sub(r"\D", "", cliente["telefone"] or "")
+    if digitos and not digitos.startswith("55"):
+        digitos = "55" + digitos
+    msg = (f"Olá, {cliente['nome'].split()[0]}! Agora você acompanha os serviços do seu carro pelo celular. "
+           f"Crie sua senha neste link (válido por 7 dias): {link}")
+    return {"message": f"{texto} Envie o convite ao cliente.", "link": link,
+            "whatsapp": f"https://wa.me/{digitos}?text={quote(msg)}" if digitos else None}
+
+
+@router.delete("/{cid}/acesso")
+def remover_acesso(cid: int, request: Request, admin: Usuario = Depends(somente_admin)):
+    with db.transaction() as cur:
+        cur.execute("SELECT nome, usuario_id FROM clientes WHERE id = %s", (cid,))
+        cliente = cur.fetchone()
+        if not cliente or not cliente["usuario_id"]:
+            raise HTTPException(404, "Este cliente não tem acesso ao portal.")
+        cur.execute("UPDATE usuarios SET ativo = 0, sessao_versao = sessao_versao + 1 WHERE id = %s",
+                    (cliente["usuario_id"],))
+        auditar(cur, admin, "cliente_acesso_removido", "cliente", cid,
+                f"Acesso ao portal bloqueado para {cliente['nome']}.", ip_de(request))
+    return {"message": "Acesso ao portal bloqueado. O histórico foi mantido."}
 
 
 @router.post("", status_code=201)
-def criar(dados: ClienteIn, request: Request, admin: Usuario = Depends(somente_admin)):
+def criar(dados: ClienteIn, request: Request, admin: Usuario = Depends(com_permissao("os_editar"))):
     with db.transaction() as cur:
         cur.execute(
             "INSERT INTO clientes (nome, telefone, email, cpf_cnpj, endereco, observacoes) VALUES (%s,%s,%s,%s,%s,%s)",
@@ -79,7 +145,7 @@ def criar(dados: ClienteIn, request: Request, admin: Usuario = Depends(somente_a
 
 
 @router.put("/{cid}")
-def atualizar(cid: int, dados: ClienteIn, request: Request, admin: Usuario = Depends(somente_admin)):
+def atualizar(cid: int, dados: ClienteIn, request: Request, admin: Usuario = Depends(com_permissao("os_editar"))):
     with db.transaction() as cur:
         cur.execute("SELECT anonimizado FROM clientes WHERE id = %s FOR UPDATE", (cid,))
         atual = cur.fetchone()

@@ -3,14 +3,14 @@ from mysql.connector import IntegrityError
 
 from backend import db
 from backend.models import VeiculoIn
-from backend.security import Usuario, auditar, ip_de, somente_admin
+from backend.security import Usuario, auditar, com_permissao, equipe, ip_de, somente_admin
 
 router = APIRouter(prefix="/api/veiculos", tags=["Veículos"])
 
 
 @router.get("")
 def listar(q: str = Query("", max_length=80), cliente_id: int = 0, page: int = 1, page_size: int = 15,
-           _: Usuario = Depends(somente_admin)):
+           _: Usuario = Depends(equipe)):
     where, params = ["1=1"], []
     if cliente_id:
         where.append("v.cliente_id = %s")
@@ -30,7 +30,7 @@ def listar(q: str = Query("", max_length=80), cliente_id: int = 0, page: int = 1
 
 
 @router.get("/opcoes")
-def opcoes(q: str = Query("", max_length=80), _: Usuario = Depends(somente_admin)):
+def opcoes(q: str = Query("", max_length=80), _: Usuario = Depends(equipe)):
     termo = f"%{q.strip()}%"
     placa = f"%{q.strip().upper().replace('-', '')}%"
     return db.fetch_all(
@@ -42,7 +42,7 @@ def opcoes(q: str = Query("", max_length=80), _: Usuario = Depends(somente_admin
 
 
 @router.get("/{vid}")
-def detalhe(vid: int, _: Usuario = Depends(somente_admin)):
+def detalhe(vid: int, _: Usuario = Depends(equipe)):
     veiculo = db.fetch_one(
         "SELECT v.*, c.nome AS cliente_nome, c.telefone AS cliente_telefone FROM veiculos v "
         "JOIN clientes c ON c.id = v.cliente_id WHERE v.id = %s", (vid,),
@@ -78,7 +78,7 @@ def _verificar_cliente(cur, cliente_id):
 
 
 @router.post("", status_code=201)
-def criar(dados: VeiculoIn, request: Request, admin: Usuario = Depends(somente_admin)):
+def criar(dados: VeiculoIn, request: Request, admin: Usuario = Depends(com_permissao("os_editar"))):
     try:
         with db.transaction() as cur:
             _verificar_cliente(cur, dados.cliente_id)
@@ -97,7 +97,7 @@ def criar(dados: VeiculoIn, request: Request, admin: Usuario = Depends(somente_a
 
 
 @router.put("/{vid}")
-def atualizar(vid: int, dados: VeiculoIn, request: Request, admin: Usuario = Depends(somente_admin)):
+def atualizar(vid: int, dados: VeiculoIn, request: Request, admin: Usuario = Depends(com_permissao("os_editar"))):
     try:
         with db.transaction() as cur:
             cur.execute("SELECT id FROM veiculos WHERE id = %s FOR UPDATE", (vid,))

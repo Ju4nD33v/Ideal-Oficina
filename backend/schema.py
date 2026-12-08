@@ -29,7 +29,8 @@ TABELAS = [
         nome VARCHAR(120) NOT NULL,
         email VARCHAR(160) NOT NULL UNIQUE,
         senha_hash VARCHAR(255) NOT NULL,
-        perfil ENUM('admin','mecanico') NOT NULL,
+        perfil ENUM('admin','mecanico','cliente') NOT NULL,
+        cargo VARCHAR(80) NULL,
         ativo TINYINT(1) NOT NULL DEFAULT 1,
         sessao_versao INT NOT NULL DEFAULT 1,
         ultimo_login DATETIME NULL,
@@ -67,11 +68,13 @@ TABELAS = [
         observacoes TEXT NULL,
         ativo TINYINT(1) NOT NULL DEFAULT 1,
         anonimizado TINYINT(1) NOT NULL DEFAULT 0,
+        usuario_id INT NULL UNIQUE,
         demo TINYINT(1) NOT NULL DEFAULT 0,
         legacy_id INT NULL UNIQUE,
         criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        INDEX idx_clientes_nome (nome)
+        INDEX idx_clientes_nome (nome),
+        FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
     ) ENGINE=InnoDB
     """,
     """
@@ -106,6 +109,7 @@ TABELAS = [
         especialidade VARCHAR(60) NOT NULL,
         data_contratacao DATE NULL,
         valor_hora DECIMAL(10,2) NOT NULL DEFAULT 0,
+        comissao_percentual DECIMAL(5,2) NOT NULL DEFAULT 0,
         ativo TINYINT(1) NOT NULL DEFAULT 1,
         demo TINYINT(1) NOT NULL DEFAULT 0,
         legacy_id INT NULL UNIQUE,
@@ -123,6 +127,7 @@ TABELAS = [
         categoria VARCHAR(60) NULL,
         fabricante VARCHAR(80) NULL,
         fornecedor VARCHAR(120) NULL,
+        fornecedor_id INT NULL,
         quantidade INT NOT NULL DEFAULT 0,
         estoque_minimo INT NOT NULL DEFAULT 0,
         custo DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -148,6 +153,7 @@ TABELAS = [
         especialidade_requerida VARCHAR(60) NULL,
         km_entrada INT NOT NULL DEFAULT 0,
         data_entrada DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        agendado_para DATETIME NULL,
         previsao_entrega DATE NULL,
         data_conclusao DATETIME NULL,
         data_entrega DATETIME NULL,
@@ -185,6 +191,8 @@ TABELAS = [
         horas DECIMAL(6,2) NOT NULL DEFAULT 0,
         valor DECIMAL(12,2) NOT NULL DEFAULT 0,
         executado TINYINT(1) NOT NULL DEFAULT 0,
+        prioridade VARCHAR(12) NOT NULL DEFAULT 'recomendado',
+        catalogo_id INT NULL,
         criado_por INT NULL,
         criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (os_id) REFERENCES ordens_servico(id) ON DELETE CASCADE,
@@ -201,6 +209,7 @@ TABELAS = [
         custo_unitario DECIMAL(12,2) NOT NULL DEFAULT 0,
         total DECIMAL(12,2) NOT NULL,
         baixa_estoque TINYINT(1) NOT NULL DEFAULT 1,
+        prioridade VARCHAR(12) NOT NULL DEFAULT 'recomendado',
         criado_por INT NULL,
         criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (os_id) REFERENCES ordens_servico(id) ON DELETE CASCADE,
@@ -255,6 +264,7 @@ TABELAS = [
         itens_json MEDIUMTEXT NOT NULL,
         observacoes TEXT NULL,
         status ENUM('pendente','aprovado','recusado','substituido') NOT NULL DEFAULT 'pendente',
+        valor_aprovado DECIMAL(12,2) NULL,
         decidido_em DATETIME NULL,
         decisao_obs TEXT NULL,
         decidido_por INT NULL,
@@ -316,6 +326,96 @@ TABELAS = [
         INDEX idx_aud_entidade (entidade, entidade_id)
     ) ENGINE=InnoDB
     """,
+    """
+    CREATE TABLE IF NOT EXISTS servicos_catalogo (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        nome VARCHAR(120) NOT NULL UNIQUE,
+        categoria VARCHAR(60) NULL,
+        descricao VARCHAR(255) NULL,
+        preco DECIMAL(12,2) NOT NULL DEFAULT 0,
+        horas_padrao DECIMAL(6,2) NOT NULL DEFAULT 0,
+        ativo TINYINT(1) NOT NULL DEFAULT 1,
+        demo TINYINT(1) NOT NULL DEFAULT 0,
+        criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS fornecedores (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        nome VARCHAR(120) NOT NULL,
+        cnpj VARCHAR(20) NULL,
+        contato VARCHAR(120) NULL,
+        telefone VARCHAR(30) NULL,
+        email VARCHAR(160) NULL,
+        observacoes VARCHAR(255) NULL,
+        ativo TINYINT(1) NOT NULL DEFAULT 1,
+        demo TINYINT(1) NOT NULL DEFAULT 0,
+        criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS pedidos_reposicao (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        peca_id INT NOT NULL,
+        fornecedor_id INT NULL,
+        quantidade INT NOT NULL,
+        status ENUM('pendente','recebido','cancelado') NOT NULL DEFAULT 'pendente',
+        observacao VARCHAR(255) NULL,
+        custo_unitario DECIMAL(12,2) NULL,
+        solicitado_por INT NULL,
+        solicitado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        atendido_por INT NULL,
+        atendido_em DATETIME NULL,
+        FOREIGN KEY (peca_id) REFERENCES pecas(id) ON DELETE CASCADE,
+        FOREIGN KEY (fornecedor_id) REFERENCES fornecedores(id) ON DELETE SET NULL,
+        CONSTRAINT chk_pedido_qtd CHECK (quantidade > 0)
+    ) ENGINE=InnoDB
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS os_inspecao (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        os_id INT NOT NULL,
+        item VARCHAR(120) NOT NULL,
+        condicao ENUM('ok','atencao','urgente') NOT NULL DEFAULT 'ok',
+        observacao VARCHAR(255) NULL,
+        ordem INT NOT NULL DEFAULT 0,
+        usuario_id INT NULL,
+        usuario_nome VARCHAR(120) NULL,
+        criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (os_id) REFERENCES ordens_servico(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS os_midias (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        os_id INT NOT NULL,
+        tipo ENUM('foto','video') NOT NULL,
+        mime VARCHAR(60) NOT NULL,
+        legenda VARCHAR(160) NULL,
+        tamanho INT NOT NULL,
+        conteudo LONGBLOB NOT NULL,
+        usuario_id INT NULL,
+        usuario_nome VARCHAR(120) NULL,
+        criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (os_id) REFERENCES ordens_servico(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS os_mensagens (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        os_id INT NOT NULL,
+        autor ENUM('oficina','cliente') NOT NULL,
+        usuario_id INT NULL,
+        usuario_nome VARCHAR(120) NULL,
+        texto TEXT NOT NULL,
+        lida TINYINT(1) NOT NULL DEFAULT 0,
+        criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (os_id) REFERENCES ordens_servico(id) ON DELETE CASCADE,
+        INDEX idx_msg_os (os_id, criado_em)
+    ) ENGINE=InnoDB
+    """,
 ]
 
 FORMAS_PAGAMENTO_PADRAO = [
@@ -333,7 +433,27 @@ CONFIG_PADRAO = {
     "oficina_email": "",
     "oficina_endereco": "",
     "orcamento_validade_dias": "7",
+    "oficina_unidade": "",
+    "oficina_logo": "",
+    "horario_funcionamento": "",
+    "mensagem_boas_vindas": "",
+    "meta_aprovacao": "75",
+    "comissao_padrao": "0",
+    "permissoes_mecanico": "",
 }
+
+# Colunas acrescentadas na versão 2 (para bancos criados pela versão 1).
+COLUNAS_V2 = [
+    ("usuarios", "cargo", "VARCHAR(80) NULL AFTER perfil"),
+    ("clientes", "usuario_id", "INT NULL UNIQUE"),
+    ("mecanicos", "comissao_percentual", "DECIMAL(5,2) NOT NULL DEFAULT 0"),
+    ("pecas", "fornecedor_id", "INT NULL"),
+    ("ordens_servico", "agendado_para", "DATETIME NULL"),
+    ("os_servicos", "prioridade", "VARCHAR(12) NOT NULL DEFAULT 'recomendado'"),
+    ("os_servicos", "catalogo_id", "INT NULL"),
+    ("os_pecas", "prioridade", "VARCHAR(12) NOT NULL DEFAULT 'recomendado'"),
+    ("orcamentos", "valor_aprovado", "DECIMAL(12,2) NULL"),
+]
 
 STATUS_LEGADO = {
     "em análise": "aguardando_avaliacao",
@@ -361,7 +481,28 @@ def _migracao_aplicada(cur, nome: str) -> bool:
     return cur.fetchone() is not None
 
 
-VERSAO_ESTRUTURA = "estrutura_v1"
+VERSAO_ESTRUTURA = "estrutura_v2"
+
+
+def _coluna_existe(cur, tabela: str, coluna: str) -> bool:
+    cur.execute(
+        "SELECT COUNT(*) AS n FROM information_schema.columns "
+        "WHERE table_schema = DATABASE() AND table_name = %s AND column_name = %s",
+        (tabela, coluna),
+    )
+    return cur.fetchone()["n"] > 0
+
+
+def _atualizar_para_v2():
+    """Acrescenta as colunas da versão 2 sem apagar nenhum dado existente."""
+    with db.transaction() as cur:
+        for tabela, coluna, definicao in COLUNAS_V2:
+            if not _coluna_existe(cur, tabela, coluna):
+                cur.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {definicao}")
+        cur.execute("SELECT COLUMN_TYPE AS t FROM information_schema.columns WHERE table_schema = DATABASE() "
+                    "AND table_name = 'usuarios' AND column_name = 'perfil'")
+        if "cliente" not in cur.fetchone()["t"]:
+            cur.execute("ALTER TABLE usuarios MODIFY perfil ENUM('admin','mecanico','cliente') NOT NULL")
 
 
 def _estrutura_atualizada() -> bool:
@@ -382,6 +523,7 @@ def inicializar():
     with db.transaction() as cur:
         for ddl in TABELAS:
             cur.execute(ddl)
+    _atualizar_para_v2()
     with db.transaction() as cur:
         for nome in FORMAS_PAGAMENTO_PADRAO:
             cur.execute("INSERT IGNORE INTO formas_pagamento (nome) VALUES (%s)", (nome,))

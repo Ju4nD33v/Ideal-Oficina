@@ -173,17 +173,24 @@ def test_especialidade_e_acesso_do_mecanico(admin, cenario):
     assert r.status_code == 201
     assert Decimal(str(r.json()["totais"]["valor_mao_obra"])) == 200  # 2h x R$ 100
     assert mec.post(f"/api/ordens/{os_id}/pecas", json={"peca_id": cenario["peca_id"], "quantidade": 1}).status_code == 201
-    # mecânico não pode registrar pagamento nem entregar
-    assert mec.post(f"/api/ordens/{os_id}/pagamentos", json={"valor": 1, "forma": "PIX"}).status_code == 403
-    assert mec.post(f"/api/ordens/{os_id}/status", json={"status": "entregue"}).status_code == 403
-    # não acessa OS de outro mecânico
+    # sem aprovação do orçamento ninguém entrega o carro; com saldo aberto também não
+    assert mec.post(f"/api/ordens/{os_id}/status", json={"status": "entregue"}).status_code == 409
+    # OS de outro mecânico: com a permissão padrão "Abrir e editar OS" ele consulta e edita;
+    # sem a permissão, só consulta.
     outra = nova_os(admin, cenario)
     admin.post("/api/mecanicos", json={"nome": "Terceiro", "email": f"m3{unico().lower()}@teste.com",
                                        "especialidade": "Motor"})
     terceiro = admin.get("/api/mecanicos", params={"q": "Terceiro"}).json()["items"][0]["id"]
     admin.post(f"/api/ordens/{outra}/atribuir", json={"mecanico_id": terceiro})
-    assert mec.get(f"/api/ordens/{outra}").status_code == 403
-    assert mec.put(f"/api/ordens/{outra}/diagnostico", json={"diagnostico": "xxx"}).status_code == 403
+    assert mec.get(f"/api/ordens/{outra}").status_code == 200
+    assert mec.put(f"/api/ordens/{outra}/diagnostico", json={"diagnostico": "xxx"}).status_code == 200
+    try:
+        admin.put("/api/usuarios/permissoes", json={"permissoes": {"os_editar": False, "caixa_dia": False}})
+        assert mec.get(f"/api/ordens/{outra}").status_code == 200
+        assert mec.put(f"/api/ordens/{outra}/diagnostico", json={"diagnostico": "yyy"}).status_code == 403
+        assert mec.post(f"/api/ordens/{os_id}/pagamentos", json={"valor": 1, "forma": "PIX"}).status_code == 403
+    finally:
+        admin.put("/api/usuarios/permissoes", json={"permissoes": {"os_editar": True, "caixa_dia": True}})
     painel = mec.get("/api/dashboard/mecanico").json()
     assert Decimal(str(painel["horas_trabalhadas"])) >= 2
 

@@ -10,7 +10,7 @@ from backend import db
 from backend.models import ConfiguracoesIn
 from backend.security import Usuario, auditar, hash_senha, ip_de, somente_admin, usuario_atual
 from backend.services import estoque
-from backend.services.ordens import historico, numero_os, recalcular_totais
+from backend.services.ordens import historico, itens_atuais, numero_os, recalcular_totais
 
 router = APIRouter(prefix="/api/sistema", tags=["Sistema"])
 
@@ -80,6 +80,7 @@ def salvar_config(dados: ConfiguracoesIn, request: Request, admin: Usuario = Dep
 
 # ---------------------------------------------------------- dados de demonstração
 DEMO_SENHA = "Demo1234"
+DEMO_CLIENTE = "cliente.demo@idealoficina.com"
 
 
 @router.post("/demo")
@@ -108,19 +109,38 @@ def carregar_demo(request: Request, admin: Usuario = Depends(somente_admin)):
                 (clientes[3], "DMO5E67", "Honda", "Civic EXL", 2017, 2017, "Preto", 95300, "Flex"),
             ]]
             mecanicos = []
-            for nome, email, esp, valor in [
-                ("[DEMO] Carlos Pereira", "carlos.demo@idealoficina.com", "Mecânica geral", 90),
-                ("[DEMO] João Batista", "joao.demo@idealoficina.com", "Freios", 85),
-                ("[DEMO] Paula Ribeiro", "paula.demo@idealoficina.com", "Injeção eletrônica", 110),
+            for nome, email, esp, valor, cargo, comissao in [
+                ("[DEMO] Carlos Pereira", "carlos.demo@idealoficina.com", "Mecânica geral", 90, "Chefe de oficina", 10),
+                ("[DEMO] João Batista", "joao.demo@idealoficina.com", "Freios", 85, "Mecânico", 8),
+                ("[DEMO] Paula Ribeiro", "paula.demo@idealoficina.com", "Injeção eletrônica", 110, "Eletricista automotiva", 8),
             ]:
                 cur.execute("SELECT id FROM usuarios WHERE email = %s", (email,))
                 existente = cur.fetchone()
                 uid = existente["id"] if existente else ins(
                     "INSERT INTO usuarios (nome, email, senha_hash, perfil) VALUES (%s,%s,%s,'mecanico')",
                     (nome, email, hash_senha(DEMO_SENHA)))
+                cur.execute("UPDATE usuarios SET cargo = %s WHERE id = %s", (cargo, uid))
                 mecanicos.append(ins(
-                    "INSERT INTO mecanicos (usuario_id, nome, email, especialidade, valor_hora, data_contratacao, demo) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,1)", (uid, nome, email, esp, valor, hoje - timedelta(days=700))))
+                    "INSERT INTO mecanicos (usuario_id, nome, email, especialidade, valor_hora, comissao_percentual, "
+                    "data_contratacao, demo) VALUES (%s,%s,%s,%s,%s,%s,%s,1)",
+                    (uid, nome, email, esp, valor, comissao, hoje - timedelta(days=700))))
+            fornecedores = [ins("INSERT INTO fornecedores (nome, cnpj, contato, telefone, email, demo) "
+                                "VALUES (%s,%s,%s,%s,%s,1)", f) for f in [
+                ("[DEMO] Distribuidora Auto Peças Centro", "12.345.678/0001-90", "Marcos", "(16) 3301-1000",
+                 "vendas.demo@exemplo.com"),
+                ("[DEMO] Lubrificantes Paulista", "98.765.432/0001-10", "Sônia", "(16) 3302-2000",
+                 "pedidos.demo@exemplo.com"),
+            ]]
+            for nome, cat, desc, preco, horas in [
+                ("[DEMO] Troca de óleo e filtro", "Revisão", "Óleo sintético e filtro de óleo", 90, 1),
+                ("[DEMO] Troca de pastilhas de freio", "Freios", "Eixo dianteiro", 130, 1.5),
+                ("[DEMO] Troca de amortecedores", "Suspensão", "Par dianteiro", 200, 2),
+                ("[DEMO] Alinhamento e balanceamento", "Suspensão", "Quatro rodas", 120, 1),
+                ("[DEMO] Diagnóstico eletrônico", "Elétrica", "Leitura de falhas com scanner", 150, 1),
+                ("[DEMO] Revisão completa", "Revisão", "Checklist de 40 itens", 360, 4),
+            ]:
+                ins("INSERT INTO servicos_catalogo (nome, categoria, descricao, preco, horas_padrao, demo) "
+                    "VALUES (%s,%s,%s,%s,%s,1)", (nome, cat, desc, preco, horas))
             pecas = []
             for p in [
                 ("DEMO-PF01", "Pastilha de freio dianteira", "Freios", "Cobreq", 85, 159.9, 12, 4),
@@ -133,8 +153,10 @@ def carregar_demo(request: Request, admin: Usuario = Depends(somente_admin)):
                 ("DEMO-BT01", "Bateria 60Ah", "Elétrica", "Moura", 390, 649, 5, 2),
             ]:
                 pid = ins("INSERT INTO pecas (sku, nome, categoria, fabricante, fornecedor, custo, preco_venda, "
-                          "estoque_minimo, localizacao, garantia, demo) VALUES (%s,%s,%s,%s,'Distribuidora Demo',%s,%s,%s,"
-                          "'Prateleira A','3 meses',1)", (p[0], p[1], p[2], p[3], p[4], p[5], p[7]))
+                          "estoque_minimo, localizacao, garantia, fornecedor_id, demo) VALUES (%s,%s,%s,%s,'Distribuidora Demo',"
+                          "%s,%s,%s,'Prateleira A','3 meses',%s,1)",
+                          (p[0], p[1], p[2], p[3], p[4], p[5], p[7],
+                           fornecedores[1] if p[2] == "Lubrificantes" else fornecedores[0]))
                 estoque.movimentar(cur, pid, "entrada", p[6], admin.id, "Estoque inicial (demonstração)",
                                    custo_unitario=Decimal(str(p[4])))
                 pecas.append(pid)
@@ -149,13 +171,17 @@ def carregar_demo(request: Request, admin: Usuario = Depends(somente_admin)):
                 (3, 2, 70, "entregue", "Falha na partida a frio", [("Diagnóstico eletrônico", 1, 150), ("Limpeza de bicos", 2, 220)], [(4, 4)], "total"),
                 (4, 0, 40, "entregue", "Correia fazendo ruído", [("Troca de correia dentada", 3, 270)], [(6, 1)], "total"),
                 (0, 1, 20, "aguardando_pagamento", "Freio dianteiro baixo", [("Troca de pastilhas", 1.5, 130)], [(0, 1)], "parcial"),
-                (1, 2, 8, "em_execucao", "Luz da injeção acesa", [("Diagnóstico eletrônico", 1, 150)], [(4, 4)], None),
+                (3, 2, 8, "em_execucao", "Luz da injeção acesa", [("Diagnóstico eletrônico", 1, 150)], [(4, 4)], None),
                 (2, None, 3, "aguardando_avaliacao", "Vazamento de óleo no motor", [], [], None),
-                (3, 0, 5, "aguardando_aprovacao", "Amortecedor com ruído", [("Troca de amortecedores", 2, 200)], [(5, 2)], None),
+                (1, 0, 1, "aguardando_aprovacao", "Barulho na suspensão dianteira",
+                 [("Troca de amortecedores", 2, 200, "urgente"), ("Alinhamento e balanceamento", 1, 120, "recomendado")],
+                 [(5, 2)], None),
+                (0, None, -1, "agendado", "Revisão de 70 mil km agendada pelo cliente", [], [], None),
                 (4, 1, 2, "pronto_retirada", "Bateria descarregando", [("Teste e troca de bateria", 0.5, 60)], [(7, 1)], "total"),
             ]
+            os_por_status = {}
             for vi, mi, dias, status, problema, servs, itens, pag in cenarios:
-                entrada = datetime.now() - timedelta(days=dias)
+                entrada = datetime.now() - timedelta(days=max(dias, 0))
                 cur.execute("SELECT cliente_id, quilometragem FROM veiculos WHERE id = %s", (veiculos[vi],))
                 vei = cur.fetchone()
                 aprovado = status not in ("aguardando_avaliacao", "aguardando_aprovacao")
@@ -170,31 +196,35 @@ def carregar_demo(request: Request, admin: Usuario = Depends(somente_admin)):
                      entrada + timedelta(days=2) if status in ("entregue", "aguardando_pagamento", "pronto_retirada") else None,
                      entrada + timedelta(days=3) if status == "entregue" else None, admin.id))
                 cur.execute("UPDATE ordens_servico SET numero = %s WHERE id = %s", (numero_os(os_id), os_id))
-                for desc, horas, valor in servs:
-                    cur.execute("INSERT INTO os_servicos (os_id, tipo, descricao, mecanico_id, horas, valor, executado) "
-                                "VALUES (%s,'mao_obra',%s,%s,%s,%s,%s)",
+                os_por_status[status] = os_id
+                if status == "agendado":
+                    cur.execute("UPDATE ordens_servico SET km_entrada = 0, data_entrada = %s, agendado_para = %s, "
+                                "previsao_entrega = NULL WHERE id = %s",
+                                (datetime.now(), datetime.combine(hoje + timedelta(days=1), datetime.min.time())
+                                 .replace(hour=14), os_id))
+                for serv in servs:
+                    desc, horas, valor = serv[:3]
+                    cur.execute("INSERT INTO os_servicos (os_id, tipo, descricao, mecanico_id, horas, valor, executado, "
+                                "prioridade) VALUES (%s,'mao_obra',%s,%s,%s,%s,%s,%s)",
                                 (os_id, desc, mecanicos[mi] if mi is not None else None, horas, valor,
-                                 status in ("entregue", "aguardando_pagamento", "pronto_retirada")))
+                                 status in ("entregue", "aguardando_pagamento", "pronto_retirada"),
+                                 serv[3] if len(serv) > 3 else "recomendado"))
                 for pi, qtd in itens:
                     cur.execute("SELECT preco_venda, custo FROM pecas WHERE id = %s", (pecas[pi],))
                     pc = cur.fetchone()
-                    item = ins("INSERT INTO os_pecas (os_id, peca_id, quantidade, preco_unitario, custo_unitario, total) "
-                               "VALUES (%s,%s,%s,%s,%s,%s)", (os_id, pecas[pi], qtd, pc["preco_venda"], pc["custo"],
-                                                             pc["preco_venda"] * qtd))
+                    item = ins("INSERT INTO os_pecas (os_id, peca_id, quantidade, preco_unitario, custo_unitario, total, "
+                               "prioridade) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                               (os_id, pecas[pi], qtd, pc["preco_venda"], pc["custo"], pc["preco_venda"] * qtd,
+                                "urgente" if status == "aguardando_aprovacao" else "recomendado"))
                     estoque.movimentar(cur, pecas[pi], "saida", qtd, admin.id, f"Utilizada na {numero_os(os_id)}",
                                        os_id=os_id, os_peca_id=item)
                 totais = recalcular_totais(cur, os_id)
                 if aprovado or status == "aguardando_aprovacao":
-                    cur.execute("SELECT descricao, tipo, horas, valor FROM os_servicos WHERE os_id = %s", (os_id,))
-                    snap_s = cur.fetchall()
-                    cur.execute("SELECT p.nome, p.sku, op.quantidade, op.preco_unitario, op.total FROM os_pecas op "
-                                "JOIN pecas p ON p.id = op.peca_id WHERE op.os_id = %s", (os_id,))
-                    snap_p = cur.fetchall()
                     cur.execute(
                         "INSERT INTO orcamentos (os_id, versao, valor_mao_obra, valor_pecas, valor_outros, desconto, "
                         "valor_total, itens_json, status, decidido_em) VALUES (%s,1,%s,%s,0,0,%s,%s,%s,%s)",
                         (os_id, totais["valor_mao_obra"], totais["valor_pecas"], totais["valor_total"],
-                         json.dumps({"servicos": snap_s, "pecas": snap_p}, default=str, ensure_ascii=False),
+                         json.dumps(itens_atuais(cur, os_id), default=str, ensure_ascii=False),
                          "aprovado" if aprovado else "pendente", entrada.date() if aprovado else None))
                 if pag:
                     valor = totais["valor_total"] if pag == "total" else (Decimal(totais["valor_total"]) / 2).quantize(Decimal("0.01"))
@@ -203,6 +233,36 @@ def carregar_demo(request: Request, admin: Usuario = Depends(somente_admin)):
                                  (entrada + timedelta(days=2)).date(), admin.id))
                     recalcular_totais(cur, os_id)
                 historico(cur, os_id, admin, "criacao", "OS de demonstração criada automaticamente.", None, status)
+            aprovacao = os_por_status["aguardando_aprovacao"]
+            for ordem_item, (item, condicao, obs) in enumerate([
+                ("Amortecedores dianteiros", "urgente", "Vazando óleo, perda de estabilidade em curvas."),
+                ("Alinhamento", "atencao", "Pneus dianteiros com desgaste irregular."),
+                ("Pastilhas de freio", "ok", "Cerca de 60% de vida útil."),
+                ("Nível de óleo", "ok", None),
+                ("Bateria", "ok", "Teste de carga aprovado."),
+            ]):
+                cur.execute("INSERT INTO os_inspecao (os_id, item, condicao, observacao, ordem, usuario_id, usuario_nome) "
+                            "VALUES (%s,%s,%s,%s,%s,NULL,%s)",
+                            (aprovacao, item, condicao, obs, ordem_item, "[DEMO] Carlos Pereira"))
+            for autor, texto, lida in [
+                ("oficina", "Olá! O orçamento do seu Onix está pronto. Os amortecedores precisam de troca urgente.", 1),
+                ("cliente", "Obrigado! Consigo retirar o carro amanhã à tarde?", 0),
+            ]:
+                cur.execute("INSERT INTO os_mensagens (os_id, autor, usuario_nome, texto, lida) VALUES (%s,%s,%s,%s,%s)",
+                            (aprovacao, autor, "[DEMO] Carlos Pereira" if autor == "oficina" else "[DEMO] Ricardo Almeida",
+                             texto, lida))
+            cur.execute("SELECT id FROM usuarios WHERE email = %s", (DEMO_CLIENTE,))
+            existente = cur.fetchone()
+            if existente:
+                cliente_uid = existente["id"]
+                cur.execute("UPDATE usuarios SET perfil = 'cliente', ativo = 1, senha_hash = %s WHERE id = %s",
+                            (hash_senha(DEMO_SENHA), cliente_uid))
+            else:
+                cliente_uid = ins("INSERT INTO usuarios (nome, email, senha_hash, perfil) VALUES (%s,%s,%s,'cliente')",
+                                  ("[DEMO] Ricardo Almeida", DEMO_CLIENTE, hash_senha(DEMO_SENHA)))
+            cur.execute("UPDATE clientes SET usuario_id = %s WHERE id = %s", (cliente_uid, clientes[1]))
+            cur.execute("INSERT INTO pedidos_reposicao (peca_id, fornecedor_id, quantidade, observacao, solicitado_por) "
+                        "VALUES (%s,%s,%s,%s,%s)", (pecas[6], fornecedores[0], 4, "[DEMO] Estoque abaixo do mínimo", admin.id))
             for i, (desc, cat, valor) in enumerate([("Aluguel do galpão", "Aluguel", 3500), ("Energia elétrica", "Contas", 640),
                                                     ("Ferramentas", "Equipamentos", 890)]):
                 for mes in range(0, 4):
@@ -213,7 +273,8 @@ def carregar_demo(request: Request, admin: Usuario = Depends(somente_admin)):
     except IntegrityError as exc:
         raise HTTPException(409, f"Não foi possível carregar os dados de demonstração: {exc.msg}")
     return {"message": f"Dados de demonstração carregados. Mecânicos de teste: carlos.demo@idealoficina.com, "
-                       f"joao.demo@idealoficina.com e paula.demo@idealoficina.com (senha {DEMO_SENHA})."}
+                       f"joao.demo@idealoficina.com e paula.demo@idealoficina.com. Cliente de teste no portal: "
+                       f"{DEMO_CLIENTE}. Senha de todos: {DEMO_SENHA}."}
 
 
 @router.delete("/demo")
@@ -228,6 +289,8 @@ def remover_demo(request: Request, admin: Usuario = Depends(somente_admin)):
                                    "Remoção dos dados de demonstração", os_peca_id=item["id"])
             cur.execute("SELECT usuario_id FROM mecanicos WHERE demo = 1 AND usuario_id IS NOT NULL")
             usuarios = [r["usuario_id"] for r in cur.fetchall()]
+            cur.execute("SELECT usuario_id FROM clientes WHERE demo = 1 AND usuario_id IS NOT NULL")
+            usuarios_clientes = [r["usuario_id"] for r in cur.fetchall()]
             cur.execute("DELETE FROM os_pecas WHERE os_id IN (SELECT id FROM ordens_servico WHERE demo = 1)")
             cur.execute("DELETE FROM ordens_servico WHERE demo = 1")
             cur.execute("DELETE FROM pecas WHERE demo = 1")
@@ -235,8 +298,12 @@ def remover_demo(request: Request, admin: Usuario = Depends(somente_admin)):
             cur.execute("DELETE FROM clientes WHERE demo = 1")
             cur.execute("DELETE FROM mecanicos WHERE demo = 1")
             cur.execute("DELETE FROM despesas WHERE demo = 1")
+            cur.execute("DELETE FROM servicos_catalogo WHERE demo = 1")
+            cur.execute("DELETE FROM fornecedores WHERE demo = 1")
             for uid in usuarios:
                 cur.execute("DELETE FROM usuarios WHERE id = %s AND perfil = 'mecanico'", (uid,))
+            for uid in usuarios_clientes:
+                cur.execute("DELETE FROM usuarios WHERE id = %s AND perfil = 'cliente'", (uid,))
             auditar(cur, admin, "demo_removida", "sistema", None, "Dados de demonstração removidos.", ip_de(request))
     except IntegrityError:
         raise HTTPException(409, "Existem registros reais vinculados aos dados de demonstração (por exemplo, uma OS "

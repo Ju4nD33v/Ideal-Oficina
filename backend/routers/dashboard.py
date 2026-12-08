@@ -1,11 +1,12 @@
-from datetime import date
+from datetime import date, timedelta
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends
 
 from backend import db
 from backend.routers.financeiro import resumo_periodo
 from backend.routers.mecanicos import dados_mecanico
-from backend.security import Usuario, somente_admin, somente_mecanico, usuario_atual
+from backend.security import Usuario, equipe, somente_admin, somente_mecanico
 from backend.services.ordens import STATUS
 
 router = APIRouter(prefix="/api/dashboard", tags=["Painel"])
@@ -102,6 +103,7 @@ def painel(_: Usuario = Depends(somente_admin)):
     )
     rotulo = lambda a, m: f"{MESES[m - 1]}/{str(a)[2:]}"  # noqa: E731
     return {
+        "visao": visao_geral(fin),
         "totais": totais,
         "financeiro_mes": fin,
         "graficos": {
@@ -117,6 +119,66 @@ def painel(_: Usuario = Depends(somente_admin)):
     }
 
 
+def _variacao(atual, anterior):
+    atual, anterior = Decimal(atual or 0), Decimal(anterior or 0)
+    if anterior == 0:
+        return None
+    return float(((atual - anterior) / anterior * 100).quantize(Decimal("0.1")))
+
+
+def visao_geral(fin):
+    """Indicadores da "Visão geral da oficina" (painel do administrador)."""
+    hoje = date.today()
+    fim_ant = hoje.replace(day=1) - timedelta(days=1)
+    ant = resumo_periodo(fim_ant.replace(day=1), fim_ant)
+    ticket = (Decimal(fin["faturamento"]) / fin["ordens_faturadas"]) if fin["ordens_faturadas"] else Decimal("0")
+    ticket_ant = (Decimal(ant["faturamento"]) / ant["ordens_faturadas"]) if ant["ordens_faturadas"] else Decimal("0")
+    andamento = db.fetch_one(
+        "SELECT SUM(status NOT IN ('agendado','entregue','cancelado')) AS total, "
+        "SUM(status IN ('aguardando_aprovacao','em_negociacao')) AS aprovacao FROM ordens_servico")
+    decisoes = db.fetch_one(
+        "SELECT SUM(status = 'aprovado') AS aprovados, SUM(status IN ('aprovado','recusado')) AS decididos "
+        "FROM orcamentos WHERE decidido_em >= CURDATE() - INTERVAL 90 DAY")
+    cfg = {r["chave"]: r["valor"] for r in db.fetch_all("SELECT chave, valor FROM configuracoes")}
+    taxa = round(100 * (decisoes["aprovados"] or 0) / decisoes["decididos"]) if decisoes["decididos"] else None
+    # Faturamento (recebimentos) das últimas 8 semanas, de segunda a domingo.
+    segunda = hoje - timedelta(days=hoje.weekday())
+    semanas = []
+    for i in range(7, -1, -1):
+        ini = segunda - timedelta(weeks=i)
+        total = db.scalar("SELECT COALESCE(SUM(valor),0) FROM pagamentos WHERE estornado = 0 "
+                          "AND data_pagamento BETWEEN %s AND %s", (ini, ini + timedelta(days=6)))
+        semanas.append({"rotulo": "Esta semana" if i == 0 else ini.strftime("%d/%m"), "inicio": ini, "valor": total})
+    checklist = [
+        {"nome": "Dados e logotipo da oficina", "feito": bool(cfg.get("oficina_telefone") and cfg.get("oficina_endereco")
+                                                               and cfg.get("oficina_logo")), "link": "#/configuracoes"},
+        {"nome": "Horário de funcionamento", "feito": bool(cfg.get("horario_funcionamento")), "link": "#/configuracoes"},
+        {"nome": "Catálogo de serviços e preços", "feito": bool(db.scalar("SELECT COUNT(*) FROM servicos_catalogo")),
+         "link": "#/servicos-precos"},
+        {"nome": "Convidar mecânicos e recepção",
+         "feito": bool(db.scalar("SELECT COUNT(*) FROM usuarios WHERE perfil = 'mecanico'")), "link": "#/usuarios"},
+        {"nome": "Dar acesso ao portal para clientes",
+         "feito": bool(db.scalar("SELECT COUNT(*) FROM usuarios WHERE perfil = 'cliente'")), "link": "#/clientes"},
+        {"nome": "Mensagem de boas-vindas ao cliente", "feito": bool(cfg.get("mensagem_boas_vindas")),
+         "link": "#/configuracoes"},
+    ]
+    equipe_lista = db.fetch_all(
+        "SELECT u.id, u.nome, u.perfil, u.cargo, m.especialidade FROM usuarios u LEFT JOIN mecanicos m "
+        "ON m.usuario_id = u.id WHERE u.perfil <> 'cliente' AND u.ativo = 1 ORDER BY u.perfil, u.nome LIMIT 8")
+    auditoria = db.fetch_all("SELECT usuario_nome, descricao, criado_em, entidade, entidade_id FROM auditoria "
+                             "WHERE acao <> 'login' ORDER BY id DESC LIMIT 6")
+    return {
+        "mes": hoje, "unidade": cfg.get("oficina_unidade") or "",
+        "faturamento": fin["faturamento"], "faturamento_variacao": _variacao(fin["faturamento"], ant["faturamento"]),
+        "mes_anterior": fim_ant,
+        "os_andamento": int(andamento["total"] or 0), "os_aguardando_aprovacao": int(andamento["aprovacao"] or 0),
+        "ticket_medio": ticket.quantize(Decimal("0.01")), "ticket_diferenca": (ticket - ticket_ant).quantize(Decimal("0.01"))
+        if ticket_ant else None,
+        "taxa_aprovacao": taxa, "meta_aprovacao": int(cfg.get("meta_aprovacao") or 75),
+        "semanas": semanas, "checklist": checklist, "equipe": equipe_lista, "auditoria": auditoria,
+    }
+
+
 @router.get("/mecanico")
 def painel_mecanico(usuario: Usuario = Depends(somente_mecanico)):
     dados = dados_mecanico(usuario.mecanico_id)
@@ -128,8 +190,14 @@ def painel_mecanico(usuario: Usuario = Depends(somente_mecanico)):
 
 
 @router.get("/notificacoes")
-def notificacoes(usuario: Usuario = Depends(usuario_atual)):
+def notificacoes(usuario: Usuario = Depends(equipe)):
     itens = []
+    for m in db.fetch_all(
+        "SELECT o.id, o.numero, COUNT(*) AS n FROM os_mensagens mg JOIN ordens_servico o ON o.id = mg.os_id "
+        "WHERE mg.autor = 'cliente' AND mg.lida = 0 GROUP BY o.id, o.numero ORDER BY MAX(mg.criado_em) DESC LIMIT 10"
+    ):
+        itens.append({"tipo": "info", "texto": f"Nova mensagem do cliente na {m['numero']}",
+                      "link": f"#/mensagens?os={m['id']}"})
     if usuario.is_admin:
         a = alertas()
         for o in a["atrasadas"]:
@@ -145,7 +213,13 @@ def notificacoes(usuario: Usuario = Depends(usuario_atual)):
             itens.append({"tipo": "info", "texto": f"{o['placa']} pronto para retirada", "link": f"#/ordens/{o['id']}"})
         for o in a["pagamentos_pendentes"]:
             itens.append({"tipo": "info", "texto": f"{o['numero']} com saldo pendente", "link": f"#/ordens/{o['id']}"})
-        n = db.scalar("SELECT COUNT(*) FROM redefinicoes_senha WHERE usado = 0 AND expira_em > NOW()")
+        p = db.scalar("SELECT COUNT(*) FROM pedidos_reposicao WHERE status = 'pendente'")
+        if p:
+            itens.append({"tipo": "aviso", "texto": f"{p} pedido(s) de reposição de peças aguardando compra",
+                          "link": "#/estoque?aba=pedidos"})
+        n = db.scalar("SELECT COUNT(*) FROM redefinicoes_senha r JOIN usuarios u ON u.id = r.usuario_id "
+                      "WHERE r.usado = 0 AND r.expira_em > NOW() AND u.perfil <> 'cliente' "
+                      "AND r.expira_em < NOW() + INTERVAL 25 HOUR")
         if n:
             itens.append({"tipo": "aviso", "texto": f"{n} solicitação(ões) de redefinição de senha",
                           "link": "#/usuarios"})

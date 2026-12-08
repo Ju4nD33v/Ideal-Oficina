@@ -1,7 +1,7 @@
 import mysql.connector
 
 from backend import db, schema
-from tests.conftest import TEST_DB
+from tests.conftest import TEST_DB, Cliente
 
 
 def test_dados_de_demonstracao(admin):
@@ -10,9 +10,27 @@ def test_dados_de_demonstracao(admin):
     assert admin.post("/api/sistema/demo").status_code == 409
     clientes = admin.get("/api/clientes", params={"q": "[DEMO]"}).json()
     assert clientes["total"] == 4 and all(c["demo"] for c in clientes["items"])
-    assert admin.get("/api/dashboard").json()["totais"]["registros_demo"] == 10
+    assert admin.get("/api/dashboard").json()["totais"]["registros_demo"] == 11
+    patio = {c["codigo"]: c for c in admin.get("/api/ordens/patio").json()["colunas"]}
+    assert all(len(patio[k]["itens"]) >= 1 for k in ("entrada", "diagnostico", "aprovacao", "execucao", "pronto"))
+    assert sum(i["nome"].startswith("[DEMO]") for i in admin.get("/api/catalogo").json()) == 6
+
+    # O cliente de demonstração entra no portal e vê o orçamento esperando a decisão dele.
+    cliente = Cliente()
+    assert cliente.login("cliente.demo@idealoficina.com", "Demo1234")["perfil"] == "cliente"
+    inicio = cliente.get("/api/portal/inicio").json()
+    pendente = [o for o in inicio["ativas"] if o["precisa_decisao"]]
+    assert len(pendente) == 1
+    detalhe = cliente.get(f"/api/portal/ordens/{pendente[0]['id']}").json()
+    assert {i["condicao"] for i in detalhe["inspecao"]} == {"urgente", "atencao", "ok"}
+    assert detalhe["orcamento"]["itens"][0]["prioridade"] == "urgente"
+    assert cliente.get("/api/clientes").status_code == 403
+
     assert admin.delete("/api/sistema/demo").status_code == 200
     assert admin.get("/api/clientes", params={"q": "[DEMO]"}).json()["total"] == 0
+    assert not any(i["nome"].startswith("[DEMO]") for i in admin.get("/api/catalogo").json())
+    assert Cliente().post("/api/auth/login", json={"email": "cliente.demo@idealoficina.com",
+                                                  "senha": "Demo1234"}).status_code == 401
 
 
 def test_importacao_dos_dados_da_versao_anterior(banco):
