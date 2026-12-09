@@ -751,3 +751,33 @@ a.portal-card:hover { border-color: var(--ouro-linha); color: var(--texto); }
 
 [hidden] { display: none !important; }
 .avatar.grande { width: 54px; height: 54px; font-size: 18px; }
+
+/* ---------------------------------------------------------- site de demonstração */
+.demo-opcoes { display: grid; gap: 12px; margin-bottom: 22px; }
+.demo-opcao { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; text-align: left;
+  background: var(--vidro); color: var(--texto); border: 1px solid var(--borda-forte); border-radius: var(--raio-md);
+  cursor: pointer; font: inherit; transition: border-color .2s, background .2s, transform .2s; }
+.demo-opcao:hover, .demo-opcao:focus-visible { border-color: var(--ouro-linha); background: var(--ouro-suave); }
+.demo-opcao:active { transform: scale(.99); }
+.demo-opcao:disabled { opacity: .7; cursor: progress; }
+.demo-opcao .ic-bolha { flex: none; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--ouro-linha);
+  display: grid; place-items: center; color: var(--ouro); }
+.demo-opcao .ic-bolha svg { width: 19px; height: 19px; }
+.demo-opcao .txt { flex: 1; display: grid; gap: 3px; }
+.demo-opcao .txt strong { font-weight: 500; }
+.demo-opcao .txt small { color: var(--texto-2); font-weight: 200; font-size: 13px; }
+.demo-opcao > svg { flex: none; width: 18px; height: 18px; color: var(--texto-3); }
+.demo-nota { display: flex; gap: 8px; align-items: flex-start; line-height: 1.5; }
+.demo-nota svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+.faixa-demo { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; padding: 7px 14px;
+  background: var(--ouro-suave); border-bottom: 1px solid var(--ouro-linha); color: var(--ouro-forte); font-size: 13px;
+  text-align: center; }
+.faixa-demo svg { width: 15px; height: 15px; flex: none; }
+.faixa-demo button { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer;
+  font: inherit; }
+.faixa-demo .faixa-curta { display: none; }
+@media (max-width: 640px) {
+  .faixa-demo { font-size: 12.5px; padding: 6px 12px; gap: 6px 10px; }
+  .faixa-demo .faixa-longa { display: none; }
+  .faixa-demo .faixa-curta { display: inline; }
+}

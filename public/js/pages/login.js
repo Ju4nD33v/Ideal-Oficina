@@ -27,6 +27,23 @@ const campoSenha = (nome, rotulo, auto = 'current-password') => `
     <button type="button" class="btn-icone sm" data-ver-senha aria-label="Mostrar senha">${icone('olho')}</button></div>
     <span class="erro-campo"></span></div>`;
 
+const OPCOES_DEMO = [
+  ['admin', 'escudo', 'Administrador', 'Painel, ordens de serviço, estoque, financeiro e equipe'],
+  ['mecanico', 'patio', 'Mecânico', 'Pátio, inspeção com fotos, diagnóstico e orçamento'],
+  ['cliente', 'telefone', 'Cliente', 'Acompanha o serviço e aprova o orçamento pelo celular'],
+];
+
+const telaDemo = (estado) => `<h2>Experimente o sistema</h2>
+  <p class="sub">Esta é uma demonstração com dados fictícios. Escolha como quer entrar, sem cadastro e sem senha.</p>
+  <div class="alerta" role="alert" hidden data-msg></div>
+  <div class="demo-opcoes" role="group" aria-label="Entrar na demonstração">
+    ${OPCOES_DEMO.map(([perfil, ic, nome, desc]) => `<button type="button" class="demo-opcao" data-demo="${perfil}">
+      <span class="ic-bolha">${icone(ic)}</span><span class="txt"><strong>Entrar como ${nome.toLowerCase()}</strong><small>${desc}</small></span>
+      ${icone('direita')}</button>`).join('')}
+  </div>
+  <p class="pequeno muted demo-nota">${icone('relogio')} O acesso termina sozinho em ${estado.demo_sessao_horas || 2} horas e os dados voltam ao original
+    ${(estado.demo_restaurar_horas || 24) === 24 ? 'todo dia' : `a cada ${estado.demo_restaurar_horas} horas`}. Convites, senhas e configurações ficam desativados na demonstração.</p>`;
+
 function telas(modo, query) {
   switch (modo) {
     case 'esqueci':
@@ -98,6 +115,23 @@ export default async function login({ el, query, modo }) {
   if (estado.precisa_configurar && modo !== 'configurar') { location.hash = '#/configurar'; return; }
   if (!estado.precisa_configurar && modo === 'configurar') { location.hash = '#/login'; return; }
   const nome = estado.oficina_nome || 'Ideal Oficina';
+  if (estado.modo_demo) {
+    if (modo) { location.hash = '#/login'; return; }
+    document.title = `${nome} — Demonstração`;
+    el.innerHTML = `<div class="auth">${LADO(nome, estado.oficina_logo)}<section class="auth-form"><div class="auth-caixa entrada">${MARCA_HTML(nome, estado.oficina_logo)}${telaDemo(estado)}</div></section></div>`;
+    el.querySelectorAll('[data-demo]').forEach((b) => b.addEventListener('click', () => comCarregamento(b, async () => {
+      try {
+        const r = await api.post('/demo/entrar', { perfil: b.dataset.demo });
+        entrar(r.usuario);
+      } catch (err) {
+        const m = $('[data-msg]', el);
+        m.className = 'alerta erro';
+        m.innerHTML = `${icone('alerta')}<div>${esc(err.message)}</div>`;
+        m.hidden = false;
+      }
+    })));
+    return;
+  }
   document.title = `${nome} — Acesso`;
   el.innerHTML = `<div class="auth">${LADO(nome, estado.oficina_logo)}<section class="auth-form"><div class="auth-caixa entrada">${MARCA_HTML(nome, estado.oficina_logo)}${telas(modo, query)}</div></section></div>`;
   const form = $('[data-form]', el);

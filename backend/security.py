@@ -52,8 +52,12 @@ def _unb64(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
 
 
-def criar_token(usuario_id: int, versao: int) -> str:
-    payload = {"uid": usuario_id, "v": versao, "exp": int(time.time()) + config.SESSION_HOURS * 3600}
+def criar_token(usuario_id: int, versao: int, horas: Optional[int] = None) -> str:
+    payload = {"uid": usuario_id, "v": versao, "exp": int(time.time()) + (horas or config.SESSION_HOURS) * 3600}
+    if config.MODO_DEMO:
+        # Marca a sessão como de demonstração: ela não vale no site oficial, e vice-versa,
+        # mesmo que alguém configure a mesma chave secreta nos dois sites.
+        payload["demo"] = 1
     corpo = _b64(json.dumps(payload, separators=(",", ":")).encode())
     assinatura = hmac.new(schema.obter_secret_key().encode(), corpo.encode(), hashlib.sha256).digest()
     return f"{corpo}.{_b64(assinatura)}"
@@ -67,6 +71,8 @@ def ler_token(token: str) -> Optional[dict]:
             return None
         payload = json.loads(_unb64(corpo))
         if payload.get("exp", 0) < time.time():
+            return None
+        if bool(payload.get("demo")) != config.MODO_DEMO:
             return None
         return payload
     except (ValueError, TypeError, json.JSONDecodeError):
@@ -84,12 +90,12 @@ def _chave(chave: str) -> str:
     return hashlib.sha256(chave.encode()).hexdigest()
 
 
-def verificar_bloqueio(chave: str):
+def verificar_bloqueio(chave: str, maximo: int = MAX_TENTATIVAS):
     n = db.scalar(
         "SELECT COUNT(*) FROM tentativas_acesso WHERE chave = %s AND criado_em > NOW() - INTERVAL %s MINUTE",
         (_chave(chave), JANELA_MINUTOS),
     )
-    if n >= MAX_TENTATIVAS:
+    if n >= maximo:
         raise HTTPException(429, "Muitas tentativas de acesso. Aguarde 15 minutos e tente novamente.")
 
 
@@ -206,6 +212,14 @@ def auditar(cur, usuario: Optional[Usuario], acao: str, entidade: str, entidade_
 
 
 def ip_de(request: Request) -> Optional[str]:
+    """IP registrado na auditoria."""
+    if config.MODO_DEMO:
+        # Na demonstração todos os visitantes veem a auditoria: o IP de ninguém fica registrado.
+        return None
+    return ip_real(request)
+
+
+def ip_real(request: Request) -> Optional[str]:
     """IP do visitante. Na Vercel a conexão chega pelo proxy da plataforma, que
     preenche ``x-real-ip``/``x-forwarded-for`` com o IP real (o cliente não consegue
     sobrescrever esses cabeçalhos lá); fora dela usamos o IP da conexão."""

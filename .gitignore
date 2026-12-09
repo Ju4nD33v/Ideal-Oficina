@@ -11,3 +11,4 @@ node_modules/
 # testes E2E
 tests/e2e/servidor-e2e.log
 test-results/
+tests/e2e/*.log

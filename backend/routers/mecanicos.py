@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from mysql.connector import IntegrityError
 
-from backend import db
+from backend import config, db
 from backend.models import ESPECIALIDADES, MecanicoIn
 from backend.security import Usuario, auditar, hash_senha, ip_de, equipe, somente_admin, usuario_atual, validar_forca_senha
 from backend.services.ordens import STATUS_ABERTOS, STATUS_POS_SERVICO
@@ -88,6 +88,9 @@ def detalhe(mid: int, usuario: Usuario = Depends(usuario_atual)):
 
 def _salvar_acesso(cur, dados: MecanicoIn, usuario_id):
     """Cria ou atualiza o usuário de acesso vinculado ao mecânico."""
+    if config.MODO_DEMO:
+        # Na demonstração os acessos (e-mail, senha, ativação) não são alterados.
+        return usuario_id
     if usuario_id:
         cur.execute(
             "UPDATE usuarios SET nome=%s, email=%s, ativo=%s, sessao_versao = sessao_versao + %s WHERE id=%s",

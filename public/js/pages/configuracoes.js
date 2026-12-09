@@ -43,12 +43,12 @@ export default async function configuracoes({ el }) {
         ${montarCampos(CAMPOS, cfg)}
         <div class="form-acoes"><button class="btn btn-primario" type="submit">${icone('check')} Salvar dados da oficina</button></div></form></div></div>
       <div class="grade" style="align-content:start">
-        <div class="card"><div class="card-cab"><div><h3>Dados de demonstração</h3><p>Para conhecer o sistema e treinar a equipe.</p></div></div>
+        ${estado.modoDemo ? '' : `<div class="card"><div class="card-cab"><div><h3>Dados de demonstração</h3><p>Para conhecer o sistema e treinar a equipe.</p></div></div>
           <div class="card-corpo"><p class="pequeno muted" style="margin-top:0">Carrega clientes, veículos, mecânicos, peças, fornecedores, catálogo,
             ordens com inspeção, mensagens e pagamentos fictícios, todos marcados com <span class="badge demo sem-ponto">DEMO</span>.
             Inclui um acesso de teste ao portal do cliente. Podem ser removidos a qualquer momento sem afetar os dados reais.</p>
             <div class="flex wrap"><button class="btn btn-secundario btn-sm" data-carregar>${icone('camadas')} Carregar demonstração</button>
-            <button class="btn btn-perigo btn-sm" data-remover>${icone('lixo')} Remover demonstração</button></div></div></div>
+            <button class="btn btn-perigo btn-sm" data-remover>${icone('lixo')} Remover demonstração</button></div></div></div>`}
         <div class="card"><div class="card-cab"><div><h3>Segurança e privacidade</h3></div></div><div class="card-corpo pequeno">
           <ul style="margin:0;padding-left:18px;line-height:1.9" class="muted">
             <li>Senhas armazenadas com criptografia (PBKDF2-SHA256).</li><li>Sessões protegidas e bloqueio após tentativas inválidas.</li>
@@ -86,11 +86,11 @@ export default async function configuracoes({ el }) {
       } catch (err) { erro(err); }
     });
   });
-  $('[data-carregar]', el).onclick = (e) => comCarregamento(e.currentTarget, async () => {
+  ($('[data-carregar]', el) || {}).onclick = (e) => comCarregamento(e.currentTarget, async () => {
     if (!await confirmar({ titulo: 'Carregar dados de demonstração', mensagem: 'Serão criados registros fictícios marcados como DEMO. Deseja continuar?', botao: 'Carregar' })) return;
     try { toast((await api.post('/sistema/demo')).message); } catch (err) { erro(err); }
   });
-  $('[data-remover]', el).onclick = (e) => comCarregamento(e.currentTarget, async () => {
+  ($('[data-remover]', el) || {}).onclick = (e) => comCarregamento(e.currentTarget, async () => {
     if (!await confirmar({ titulo: 'Remover dados de demonstração', perigo: true, mensagem: 'Todos os registros marcados como DEMO serão excluídos. Os dados reais não serão afetados.', botao: 'Remover' })) return;
     try { toast((await api.del('/sistema/demo')).message); } catch (err) { erro(err); }
   });
