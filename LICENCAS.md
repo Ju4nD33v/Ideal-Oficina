@@ -43,3 +43,16 @@ A licença MIT incluída na raiz do Ideal Oficina se aplica ao código original 
 ---
 
 *Observação: este documento é um levantamento informativo das licenças declaradas pelas dependências. Não constitui parecer jurídico. Antes de distribuir comercialmente o software, confira os arquivos de licença das versões efetivamente instaladas e a forma concreta de distribuição.*
+
+## 5. Complemento — itens adicionados na versão web
+
+| Item | Uso no projeto | Licença | Observação |
+|---|---|---|---|
+| ReportLab | Geração de PDF (OS, orçamento, relatórios) | BSD | Preservar o aviso de copyright. |
+| openpyxl | Exportação de relatórios em Excel | MIT | Preservar o aviso de copyright. |
+| certifi | Certificados para a conexão TLS com o banco hospedado | MPL-2.0 | Modificações no próprio pacote devem ficar disponíveis; o uso não afeta o código do projeto. |
+| Fonte Outfit | Tipografia do site (Google Fonts) | SIL Open Font License 1.1 | Uso livre, inclusive comercial; não pode ser vendida isoladamente. |
+| Fonte JetBrains Mono | Números, placas e valores (Google Fonts) | SIL Open Font License 1.1 | Idem. |
+| pytest, pytest-playwright, Playwright, httpx | Somente testes (não vão para produção) | MIT / Apache-2.0 / BSD | Não são distribuídos com o site. |
+
+A identidade visual foi inspirada no site de referência indicado pelo responsável do projeto (paleta escura com dourado, tipografia leve, botões em pílula). Nenhuma fonte, imagem, logotipo ou código daquele site foi copiado: a fonte proprietária usada lá foi substituída pela Outfit, e o logotipo do Ideal Oficina é próprio.

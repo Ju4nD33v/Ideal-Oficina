@@ -7,3 +7,7 @@ __pycache__/
 .vscode/
 .idea/
 node_modules/
+
+# testes E2E
+tests/e2e/servidor-e2e.log
+test-results/

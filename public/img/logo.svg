@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Ideal Oficina">
+  <rect width="64" height="64" rx="32" fill="#171515"/>
+  <circle cx="32" cy="32" r="30.5" fill="none" stroke="#F6C65B" stroke-opacity=".55" stroke-width="1.2"/>
+  <path d="M32 12.5 48.9 22.25v19.5L32 51.5 15.1 41.75v-19.5Z" fill="none" stroke="#F6C65B" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M26.2 32.2l4 4 8-8.4" fill="none" stroke="#F0ECE4" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
