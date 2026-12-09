@@ -116,7 +116,7 @@ async def erro_banco(_: Request, exc: mysql.connector.Error):
 
 @app.exception_handler(StarletteHTTPException)
 async def erro_http(request: Request, exc: StarletteHTTPException):
-    if exc.status_code == 404 and not request.url.path.startswith("/api/"):
+    if exc.status_code == 404 and not request.url.path.startswith("/api/") and (config.WEB_DIR / "index.html").is_file():
         # Qualquer endereço desconhecido volta para o site.
         from fastapi.responses import FileResponse
 
@@ -129,5 +129,7 @@ def saude():
     return {"status": "online"}
 
 
-# Páginas do site. Na Vercel a pasta "public" também é servida diretamente pela CDN.
-app.mount("/", StaticFiles(directory=config.WEB_DIR, html=True), name="site")
+# Páginas do site. Na Vercel a pasta "public" é servida pela CDN e não vai junto com a
+# função Python; por isso o servidor só entrega os arquivos quando a pasta existe.
+if config.WEB_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=config.WEB_DIR, html=True), name="site")
