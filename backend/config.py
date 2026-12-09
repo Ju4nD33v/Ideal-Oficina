@@ -53,3 +53,10 @@ SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 SMTP_FROM = os.getenv("SMTP_FROM", SMTP_USER)
 _url_vercel = os.getenv("VERCEL_PROJECT_PRODUCTION_URL") or os.getenv("VERCEL_URL")
 SITE_URL = os.getenv("SITE_URL") or (f"https://{_url_vercel}" if _url_vercel else "http://127.0.0.1:8000")
+
+# Modo demonstração: só para um site separado, com um banco de dados próprio e vazio.
+# Visitantes entram sem cadastro, a sessão expira sozinha e o banco é restaurado
+# periodicamente. Nunca ligue esta opção no site oficial da oficina.
+MODO_DEMO = _bool("MODO_DEMO")
+DEMO_SESSAO_HORAS = max(1, int(os.getenv("DEMO_SESSAO_HORAS", "2")))
+DEMO_RESTAURAR_HORAS = max(1, int(os.getenv("DEMO_RESTAURAR_HORAS", "24")))

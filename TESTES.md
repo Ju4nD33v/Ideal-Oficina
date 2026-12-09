@@ -4,10 +4,10 @@ Dois conjuntos automatizados:
 
 | Conjunto | Ferramenta | O que verifica | Arquivos |
 |---|---|---|---|
-| **API** (54 testes) | PyTest + TestClient do FastAPI | Regras de negócio, permissões, cálculos, estoque, portal do cliente, segurança | `tests/test_*.py` |
-| **Interface (E2E)** (61 testes) | Playwright + PyTest | O site de verdade no navegador, como o usuário usa: admin e mecânico no computador, cliente no celular (iPhone 13) | `tests/e2e/test_e2e_*.py` |
+| **API** (92 testes) | PyTest + TestClient do FastAPI | Regras de negócio, permissões, cálculos, estoque, portal do cliente, segurança | `tests/test_*.py` |
+| **Interface (E2E)** (68 testes) | Playwright + PyTest | O site de verdade no navegador, como o usuário usa: admin e mecânico no computador, cliente no celular (iPhone 13) | `tests/e2e/test_e2e_*.py` |
 
-Os testes usam bancos próprios (`ideal_oficina_teste` e `ideal_oficina_e2e`), recriados do zero a cada execução. **Nunca tocam no banco de produção.**
+Os testes usam bancos próprios (`ideal_oficina_teste`, `ideal_oficina_e2e` e as cópias `_demo` para o site de demonstração), recriados do zero a cada execução. **Nunca tocam no banco de produção.**
 
 ## Como rodar
 
@@ -31,12 +31,12 @@ python -m pytest tests/e2e --screenshot only-on-failure --tracing retain-on-fail
 
 Variáveis opcionais: `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_USER`, `TEST_DB_PASSWORD` (padrão `oficina` / `oficina123` em `127.0.0.1:3306`) e `PW_CHROMIUM` (caminho de um Chromium já instalado).
 
-## Resultado da última execução (08/12/2026)
+## Resultado da última execução (09/12/2026)
 
 | Conjunto | Resultado |
 |---|---|
-| API | **54 passaram**, 0 falharam |
-| Interface (E2E) | **61 passaram**, 0 falharam (suíte completa executada várias vezes seguidas) |
+| API | **92 passaram**, 0 falharam (inclui 38 do site de demonstração) |
+| Interface (E2E) | **68 passaram**, 0 falharam (inclui 7 do site de demonstração) |
 
 Ambiente: Linux, Python 3.13, MariaDB local, Chromium (Playwright), viewport 1366×860 para a equipe e iPhone 13 para o cliente.
 
@@ -88,6 +88,14 @@ Cada área tem casos **positivos** (caminho feliz), **negativos** (entrada invá
 - **Negativos:** cliente que tenta abrir telas da oficina volta ao portal; `/api/clientes` responde 403; serviço de outro cliente mostra "Serviço não encontrado"; não vê fotos de outro cliente (API).
 - **Borda:** telefone curto no perfil é recusado, telefone válido é salvo.
 - API: aprovar sem nenhum item equivale a recusar; item estranho ao orçamento é recusado; peça volta ao estoque na recusa só se já tiver sido retirada; linha do tempo e pagamentos; equipe não acessa o portal.
+
+### Site de demonstração (`MODO_DEMO`)
+`tests/test_modo_demonstracao.py` e `tests/e2e/test_e2e_demonstracao.py`
+
+- **Positivos:** o banco vazio recebe os dados de exemplo sem o selo "[DEMO]"; o visitante entra como administrador (conta nova a cada entrada), mecânico ou cliente (no iPhone 13); o aviso aparece no topo; "Entrar com outro perfil" volta para a escolha; o visitante usa o sistema normalmente (cria cliente).
+- **Negativos:** 15 ações ficam bloqueadas com uma mensagem clara: login por senha, primeiro acesso, recuperação, redefinição e troca de senha, convites, criação e edição de usuários, link de senha, permissões, acesso do cliente ao portal, dados da oficina, carregar e remover demonstração. Mecânico criado pelo visitante não ganha login. Perfil inexistente é recusado. A rota de entrada não existe no site oficial.
+- **Borda:** sessão e cookie expiram no prazo configurado; a auditoria não guarda IP; a restauração apaga o que os visitantes fizeram e derruba as sessões antigas; a restauração automática acontece quando o prazo vence, e só uma instância do servidor a executa; limite de 20 entradas por IP a cada 15 minutos; sessão da demonstração não vale no site oficial e vice-versa.
+- **Proteção do site oficial:** com `MODO_DEMO` ligado por engano em um banco com dados reais, o site responde 503 com um aviso e **nenhum dado é apagado**.
 
 ### Inspeção, fotos e mensagens (API)
 - Upload de foto e vídeo com validação de tipo, **assinatura real do arquivo** (um conteúdo `<script>` declarado como JPEG é recusado) e limite de 3 MB. O limite de 30 arquivos por OS existe no servidor, mas ainda não tem teste.

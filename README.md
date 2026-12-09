@@ -88,6 +88,36 @@ Ao remover os dados de demonstração, essas contas são apagadas.
 
 ---
 
+## Site de demonstração (para portfólio)
+
+Para mostrar o sistema a qualquer pessoa sem expor dados reais, publique **uma segunda cópia** do site com a variável `MODO_DEMO=true` e **um banco de dados próprio, vazio**. Nesse site:
+
+- a tela inicial mostra três botões: **Entrar como administrador**, **como mecânico** e **como cliente**, sem cadastro e sem senha;
+- cada visitante que entra como administrador ganha uma conta temporária só dele; o acesso termina sozinho em 2 horas;
+- o banco volta ao estado original a cada 24 horas, apagando tudo o que os visitantes fizeram;
+- convites, senhas, permissões e dados da oficina ficam desativados, e o IP dos visitantes não é registrado;
+- uma faixa no topo avisa que é uma demonstração com dados fictícios.
+
+**Proteção do site oficial:** o modo demonstração só funciona em um banco que estava vazio quando foi ligado. Se `MODO_DEMO` for ligado por engano no banco da oficina, nada é apagado: o site mostra um aviso de configuração errada. Sessões de um site também não valem no outro.
+
+### Como publicar a demonstração
+1. No TiDB Cloud, abra o *SQL Editor* do mesmo cluster e crie outro banco: `CREATE DATABASE oficina_demo;`
+2. Na Vercel, clique em *Add New → Project* e importe **o mesmo repositório** de novo, com outro nome (ex.: `ideal-oficina-demo`).
+3. Cadastre as mesmas variáveis do site oficial, mudando três delas:
+
+| Variável | Valor na demonstração |
+|---|---|
+| `DB_DATABASE` | `oficina_demo` (nunca o banco da oficina) |
+| `SECRET_KEY` | uma chave **diferente** da do site oficial |
+| `SITE_URL` | endereço da demonstração (ex.: `https://ideal-oficina-demo.vercel.app`) |
+| `MODO_DEMO` | `true` |
+| `DEMO_SESSAO_HORAS` | opcional, padrão `2` |
+| `DEMO_RESTAURAR_HORAS` | opcional, padrão `24` |
+
+4. Faça o deploy e abra o endereço: os dados de exemplo são criados no primeiro acesso.
+
+---
+
 ## Publicar na Vercel com TiDB Cloud
 
 1. **Banco:** crie um cluster gratuito *Serverless* em [tidbcloud.com](https://tidbcloud.com). Em *Connect*, gere a senha e anote host, porta (4000), usuário e senha. Crie o banco `oficina_mecanica` no *SQL Editor* (`CREATE DATABASE oficina_mecanica;`).

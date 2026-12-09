@@ -15,8 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend import config, schema
+from backend.services import demonstracao as modo_demo
 from backend.routers import (
-    atendimento, auth, catalogo, clientes, dashboard, financeiro, fornecedores, mecanicos, ordens, pecas, portal,
+    atendimento, auth, catalogo, clientes, dashboard, demonstracao, financeiro, fornecedores, mecanicos, ordens, pecas, portal,
     relatorios, sistema, usuarios, veiculos,
 )
 
@@ -25,7 +26,7 @@ log = logging.getLogger("ideal_oficina")
 app = FastAPI(title="Ideal Oficina", docs_url=None, redoc_url=None, openapi_url=None)
 
 for r in (auth, usuarios, clientes, veiculos, mecanicos, pecas, ordens, atendimento, catalogo, fornecedores,
-          financeiro, dashboard, relatorios, sistema, portal):
+          financeiro, dashboard, relatorios, sistema, portal, demonstracao):
     app.include_router(r.router)
 
 _inicializado = False
@@ -52,8 +53,15 @@ async def protecoes(request: Request, call_next):
         # Proteção contra CSRF: as telas do site sempre enviam este cabeçalho.
         if request.method in METODOS_ESCRITA and request.headers.get("x-requested-with") != "IdealOficina":
             return JSONResponse({"detail": "Requisição não autorizada."}, status_code=403)
+        if config.MODO_DEMO and modo_demo.bloqueada(request.method, caminho):
+            return JSONResponse({"detail": modo_demo.MENSAGEM_BLOQUEIO}, status_code=403)
         try:
             garantir_estrutura()
+            if config.MODO_DEMO:
+                modo_demo.preparar()
+        except modo_demo.BancoNaoEDemonstracao as exc:
+            log.error("%s", exc)
+            return JSONResponse({"detail": str(exc)}, status_code=503)
         except mysql.connector.Error:
             log.exception("Falha ao preparar o banco de dados")
             return JSONResponse({"detail": "Não foi possível conectar ao banco de dados. Verifique a configuração "

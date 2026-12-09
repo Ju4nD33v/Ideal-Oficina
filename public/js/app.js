@@ -3,7 +3,7 @@
 import { api, definirAoExpirar } from './api.js';
 import { $, $$, debounce, esc, fmt, icone, PERFIL_NOME, STATUS_NOME, toast, vazio } from './ui.js';
 
-export const estado = { usuario: null, oficina: 'Ideal Oficina', unidade: '', logo: '' };
+export const estado = { usuario: null, oficina: 'Ideal Oficina', unidade: '', logo: '', modoDemo: false };
 
 // Itens do menu. "perm" esconde o item quando o mecânico não tem a permissão (o servidor também bloqueia).
 const MENU_ADMIN = [
@@ -108,6 +108,12 @@ export const descricaoPerfil = (u) => {
 const marcaHtml = () => `<img src="${esc(estado.logo || '/img/logo.svg')}" alt="" style="border-radius:50%;object-fit:cover">
   <div class="marca-texto"><strong>${esc(estado.oficina.replace(/\s+oficina$/i, '')) || 'ideal'}<span> oficina</span></strong><small>gestão automotiva</small></div>`;
 
+// Aviso fixo no site de demonstração.
+const faixaDemo = () => (estado.modoDemo ? `<div class="faixa-demo" role="note">${icone('info')}
+  <span class="faixa-longa">Você está na demonstração: os dados são fictícios e o acesso é temporário.</span>
+  <span class="faixa-curta">Demonstração · dados fictícios</span>
+  <button type="button" data-sair-demo>Entrar com outro perfil</button></div>` : '');
+
 // ------------------------------------------------------------------ layout da equipe
 function montarLayout() {
   const u = estado.usuario;
@@ -128,6 +134,7 @@ function montarLayout() {
       </div>
     </aside>
     <div class="principal">
+      ${faixaDemo()}
       <header class="topo">
         <button class="btn-icone so-mobile" data-abrir-menu aria-label="Abrir menu">${icone('menu')}</button>
         <button class="btn-icone so-desktop" data-recolher aria-label="Recolher menu" title="Recolher menu">${icone('recolher')}</button>
@@ -158,6 +165,7 @@ function montarLayout() {
   };
   $('[data-abrir-menu]').onclick = () => document.body.classList.add('menu-aberto');
   $('[data-sair]').onclick = sair;
+  $('[data-sair-demo]')?.addEventListener('click', sair);
   ligarBusca();
   ligarNotificacoes();
 }
@@ -168,6 +176,7 @@ function montarPortal() {
   document.body.classList.remove('menu-recolhido');
   document.body.dataset.perfil = 'cliente';
   $('#raiz').innerHTML = `
+  ${faixaDemo()}
   <div class="portal">
     <header class="portal-topo">
       <a class="marca" href="#/portal">${marcaHtml()}</a>
@@ -182,6 +191,7 @@ function montarPortal() {
     </nav>
   </div>`;
   $('[data-sair]').onclick = sair;
+  $('[data-sair-demo]')?.addEventListener('click', sair);
 }
 
 async function sair() {
@@ -337,7 +347,8 @@ async function iniciar() {
   definirAoExpirar(() => {
     if (!estado.usuario) return;
     estado.usuario = null;
-    toast('Sua sessão expirou. Faça login novamente.', 'erro');
+    toast(estado.modoDemo ? 'Seu acesso à demonstração terminou. Escolha um perfil para entrar de novo.'
+      : 'Sua sessão expirou. Faça login novamente.', 'erro');
     location.hash = '#/login';
   });
   try {
@@ -345,6 +356,7 @@ async function iniciar() {
     estado.oficina = info.oficina_nome || 'Ideal Oficina';
     estado.unidade = info.oficina_unidade || '';
     estado.logo = info.oficina_logo || '';
+    estado.modoDemo = !!info.modo_demo;
   } catch { /* usa os valores padrão */ }
   try {
     const { usuario } = await api.get('/auth/eu');

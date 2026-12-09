@@ -41,7 +41,9 @@ def estado():
     total = db.scalar("SELECT COUNT(*) FROM usuarios")
     cfg = {r["chave"]: r["valor"] for r in db.fetch_all(
         "SELECT chave, valor FROM configuracoes WHERE chave IN ('oficina_nome','oficina_unidade','oficina_logo')")}
-    return {"precisa_configurar": total == 0, "oficina_nome": cfg.get("oficina_nome") or "Ideal Oficina",
+    return {"precisa_configurar": total == 0 and not config.MODO_DEMO, "modo_demo": config.MODO_DEMO,
+            "demo_sessao_horas": config.DEMO_SESSAO_HORAS, "demo_restaurar_horas": config.DEMO_RESTAURAR_HORAS,
+            "oficina_nome": cfg.get("oficina_nome") or "Ideal Oficina",
             "oficina_unidade": cfg.get("oficina_unidade") or "", "oficina_logo": cfg.get("oficina_logo") or ""}
 
 
