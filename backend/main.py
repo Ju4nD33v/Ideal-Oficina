@@ -62,10 +62,13 @@ async def protecoes(request: Request, call_next):
         except modo_demo.BancoNaoEDemonstracao as exc:
             log.error("%s", exc)
             return JSONResponse({"detail": str(exc)}, status_code=503)
-        except mysql.connector.Error:
+        except mysql.connector.Error as exc:
             log.exception("Falha ao preparar o banco de dados")
+            # Só o número do erro (ex.: 1045 = usuário/senha, 1049 = banco inexistente, 2003 = endereço/porta),
+            # para quem configura o site saber o que corrigir sem expor nenhum dado.
+            codigo = f" (código {exc.errno})" if getattr(exc, "errno", None) else ""
             return JSONResponse({"detail": "Não foi possível conectar ao banco de dados. Verifique a configuração "
-                                           "do servidor."}, status_code=503)
+                                           f"do servidor.{codigo}"}, status_code=503)
     resposta = await call_next(request)
     resposta.headers["X-Content-Type-Options"] = "nosniff"
     resposta.headers["X-Frame-Options"] = "DENY"

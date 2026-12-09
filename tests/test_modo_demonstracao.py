@@ -221,6 +221,33 @@ def test_so_uma_instancia_assume_a_restauracao(site_demo):
     assert demonstracao._assumir_restauracao() is False
 
 
+def test_restauracao_que_falha_e_tentada_de_novo_no_proximo_acesso(site_demo, monkeypatch):
+    db.execute("UPDATE configuracoes SET valor = '2000-01-01 00:00:00' WHERE chave = 'demo_restaurado_em'")
+    demonstracao._ultima_verificacao = 0.0
+
+    def falha():
+        raise RuntimeError("falha simulada")
+
+    monkeypatch.setattr(demonstracao, "restaurar", falha)
+    with pytest.raises(RuntimeError):
+        demonstracao.preparar()
+    assert db.scalar("SELECT valor FROM configuracoes WHERE chave = 'demo_restaurado_em'") == "2000-01-01 00:00:00"
+    monkeypatch.undo()
+    demonstracao.preparar()
+    assert db.scalar("SELECT valor FROM configuracoes WHERE chave = 'demo_restaurado_em'") > "2001"
+
+
+def test_erro_de_banco_mostra_so_o_codigo(site_demo, monkeypatch):
+    def sem_banco():
+        raise mysql.connector.Error(msg="Access denied for user 'x'@'host'", errno=1045)
+
+    monkeypatch.setattr(main, "garantir_estrutura", sem_banco)
+    r = Cliente().get("/api/auth/estado")
+    assert r.status_code == 503
+    assert "(código 1045)" in r.json()["detail"]
+    assert "Access denied" not in r.text
+
+
 def test_limite_de_entradas_por_ip(site_demo):
     db.execute("DELETE FROM tentativas_acesso")
     c = Cliente()

@@ -88,7 +88,11 @@ def preparar():
         if _config(MARCA) != "1":
             _marcar_banco_novo()
         elif _assumir_restauracao():
-            restaurar()
+            try:
+                restaurar()
+            except Exception:
+                _liberar_restauracao()
+                raise
         _ultima_verificacao = time.monotonic()
 
 
@@ -103,7 +107,16 @@ def _marcar_banco_novo():
                     (MARCA,))
         cur.execute("INSERT INTO configuracoes (chave, valor) VALUES (%s, %s) ON DUPLICATE KEY UPDATE valor = %s",
                     (CHAVE_RESTAURACAO, _agora(), _agora()))
-    restaurar()
+    try:
+        restaurar()
+    except Exception:
+        _liberar_restauracao()
+        raise
+
+
+def _liberar_restauracao():
+    """Se a restauração falhar, o próximo acesso tenta de novo (em vez de esperar o prazo inteiro)."""
+    db.execute("UPDATE configuracoes SET valor = '2000-01-01 00:00:00' WHERE chave = %s", (CHAVE_RESTAURACAO,))
 
 
 def _assumir_restauracao() -> bool:
